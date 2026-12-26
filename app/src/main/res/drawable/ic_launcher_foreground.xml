@@ -1,0 +1,31 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Primary comic speech bubble in warm archival paper white -->
+    <path
+        android:fillColor="#FAF9F6"
+        android:pathData="M34,30L74,30C79.52,30 84,34.48 84,40L84,60C84,65.52 79.52,70 74,70L49,70L37,80C35.8,81 34,80.15 34,78.6L34,70C28.48,70 24,65.52 24,60L24,40C24,34.48 28.48,30 34,30Z" />
+    <!-- Secondary subtle translated overlay lens overlapping top-right -->
+    <path
+        android:fillColor="#26446E"
+        android:pathData="M50,41m-14,0a14,14 0,1 1,28 0a14,14 0,1 1,-28 0"
+        android:fillAlpha="0.12" />
+    <!-- Left original text lines (minimalist ink strokes) -->
+    <path
+        android:fillColor="#26446E"
+        android:pathData="M34,43L52,43C53.66,43 55,44.34 55,46C55,47.66 53.66,49 52,49L34,49C32.34,49 31,47.66 31,46C31,44.34 32.34,43 34,43Z" />
+    <path
+        android:fillColor="#26446E"
+        android:pathData="M34,53L46,53C47.66,53 49,54.34 49,56C49,57.66 47.66,59 46,59L34,59C32.34,59 31,57.66 31,56C31,54.34 32.34,53 34,53Z"
+        android:fillAlpha="0.58" />
+    <!-- Right translated focal dot / lens mark in warm vermilion-amber accent -->
+    <path
+        android:fillColor="#D96B43"
+        android:pathData="M67,50m-9,0a9,9 0,1 1,18 0a9,9 0,1 1,-18 0" />
+    <!-- Tiny crisp sparkle/plus cross inside the lens mark suggesting instant decode -->
+    <path
+        android:fillColor="#FAF9F6"
+        android:pathData="M67,44.5C67.5,47.6 69.4,49.5 72.5,50C69.4,50.5 67.5,52.4 67,55.5C66.5,52.4 64.6,50.5 61.5,50C64.6,49.5 66.5,47.6 67,44.5Z" />
+</vector>

@@ -1,0 +1,166 @@
+<p align="center">
+  <img src="docs/images/icon.png" width="112" alt="MangaLens Icon" />
+</p>
+
+<h1 align="center">MangaLens (漫译 Lens)</h1>
+
+<p align="center">
+  <strong>100% On-Device, Privacy-First Android Manga & Webtoon Screen Translator</strong><br/>
+  Double-tap the floating ball to overlay natural translations directly inside speech bubbles
+</p>
+
+<p align="center">
+  <a href="README.md">简体中文</a> · <strong>English</strong>
+</p>
+
+<p align="center">
+  <img alt="Platform" src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-26446E" />
+  <img alt="Version" src="https://img.shields.io/badge/version-v0.4.0--alpha-D96B43" />
+  <img alt="Runtime" src="https://img.shields.io/badge/runtime-llama.cpp%20%2B%20ONNX%20Runtime-385A8A" />
+  <img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-2A6F4E" />
+</p>
+
+---
+
+## Features
+
+- **100% Offline Local Pipeline**: Screen capture, bubble detection, OCR, LLM translation, and overlay rendering all run locally on your Android device—no screenshots uploaded, no ads, no cloud API fees.
+- **Double-Tap Floating Ball Overlay**:
+  - **Double-tap**: Hides the floating ball for a clean capture, auto-detects source language across 6 major languages (`KO` / `JA` / `EN` / `ZH` / `FR` / `ES`), and renders color-matched translations directly over the original bubbles.
+  - **Single-tap**: Toggles original/translated comparison or opens quick actions; **long-press** any bubble to inspect OCR text, retranslate a single line, or add terms to your glossary.
+  - Dense pages render progressively in chunks, with a post-overlay baseline recapture and a `3.2s` grace period to prevent flickering/premature dismissal.
+- **Comic-Aware Reading Order**: Automatically clusters and sorts bubbles for Korean webtoons (top → bottom), Japanese manga (right → left), and Western comics (left → right).
+- **Style Control & Cross-Page Context**:
+  - Supports `Hy-MT3` style-control prompting with 6 presets (Natural, Manhwa Drama, Romance, Action, Humor, Fantasy), custom tone notes, and adjustable sampling temperature (`0.0` / `0.22` / `0.42`).
+  - Keeps a rolling 4-pair bilingual cross-page context memory (`source ⇒ target`) alongside a configurable glossary.
+- **Open Model Hub & Device-Aware Recommendations**:
+  - Automatically profiles device RAM, free storage, and CPU ABI (`arm64-v8a` / `x86_64`) to badge each model accordingly.
+  - Shares a single `llama.cpp` runtime across models, enforces single-model mutual exclusion to prevent OOM, and auto-unloads idle models.
+  - Resumable downloads with SHA-256 verification and atomic swap; dual mirrors (ModelScope & HuggingFace) for Hunyuan models, plus local `.gguf` import and optional OCR packs.
+- **Editorial Paper & Ink UI**: Inspired by Mihon / ReadYou—light paper, dark charcoal, and follow-system themes, a spring-animated floating capsule nav bar, adaptive vector launcher icon, splash animation, and a 3-step animated onboarding flow.
+
+## Previews
+
+> Visual previews below are exported from the project promo demo (rendered concept visuals) illustrating the `v0.4.0-alpha` workflow and model tier design.
+
+| Double-Tap Floating Ball Overlay | Pick Models by Device Specs |
+| :---: | :---: |
+| ![Double-tap overlay](docs/images/hero_overlay.jpg) | ![Device-aware model tiers](docs/images/model_tiers.jpg) |
+| **Open Model Hub & Local Import** | **Light / Dark Themes & Floating Capsule Nav** |
+| ![Open Model Hub](docs/images/model_hub.jpg) | ![Dual themes and capsule navigation](docs/images/themes_nav.jpg) |
+
+## Model Matrix
+
+### 1. Built-in Detection & OCR (fetched via setup script, excluded from Git history)
+
+| Component | Source Model | Size | Purpose | License |
+| :--- | :--- | :---: | :--- | :--- |
+| Bubble / text detector | `ogkalu/comic-text-and-bubble-detector` (`detector-v4-s_int8.onnx`) | 10.6 MB | Distinguishes `bubble` / `text_bubble` / `text_free` | Apache-2.0 |
+| Text line detector | `PaddlePaddle/PP-OCRv5_mobile_det_onnx` | 4.6 MB | Universal DBNet line detector | Apache-2.0 |
+| Multilingual OCR (default) | `PaddlePaddle/PP-OCRv5_mobile_rec_onnx` | 15.8 MB | Japanese / Chinese / French / Spanish, etc. | Apache-2.0 |
+| Korean OCR | `monkt/paddleocr-onnx` (`korean`) | 12.8 MB | Korean Hangul webtoons | Apache-2.0 |
+| English OCR | `monkt/paddleocr-onnx` (`english`) | 7.5 MB | Western comics / digits | Apache-2.0 |
+
+### 2. Optional Translation LLMs (listed in `models_manifest.json`, downloadable in-app or via `.gguf` import)
+
+| Device Tier | Model | Quant / Size | Sources | Notes |
+| :--- | :--- | :---: | :--- | :--- |
+| 6–8 GB+ (Primary) | `tencent/Hy-MT3-1.8B-GGUF` | `Q4_K_M` · 1.26 GB | ModelScope / HuggingFace | 102 languages, OCR typo tolerance & colloquial style control |
+| 6 GB+ (Lighter alt) | `tencent/HY-MT1.5-1.8B-GGUF` | `Q4_K_M` · 1.06 GB | ModelScope / HuggingFace | ~200 MB smaller than Hy-MT3 |
+| 4–6 GB (Korean focus) | `LGAI-EXAONE/EXAONE-4.0-1.2B-GGUF` | `Q4_K_M` · 775 MB | HuggingFace | Lightweight Korean-first model for natural honorifics |
+| 3–4 GB (Entry / fast) | `Qwen/Qwen3-0.6B-GGUF` | `Q8_0` · 610 MB | HuggingFace | Fast low-RAM option with thinking disabled |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    A["Double-Tap Ball<br/>MediaProjection"] --> B["Bubble / Narration Detection<br/>RT-DETR-v2 (INT8 ONNX)"]
+    B --> C["Offline Multilingual OCR<br/>PP-OCRv5 Mobile"]
+    C --> D["Reading Order + Bilingual Context<br/>+ Glossary + Style Prompt"]
+    D --> E["Batched Local LLM Translation<br/>llama.cpp (GGUF)"]
+    E --> F["Color-Matched Solid / Pill<br/>BubbleOverlayView"]
+```
+
+## Quick Build
+
+The repository keeps Git history lightweight (~0.4 MB of source files): `third_party/llama.cpp`, `.onnx` OCR models, and `.gguf` LLM weights are **not** committed to Git.
+
+### 1. Prerequisites
+- JDK 17
+- Android SDK (`compileSdk 35`, `targetSdk 35`)
+- Android NDK `28.2.13676358` and CMake `3.22.1`
+- Gradle `8.12` (or open directly in Android Studio)
+
+### 2. Fetch `llama.cpp` & Built-in OCR Models
+
+**Windows (PowerShell):**
+```powershell
+git clone https://github.com/yangyuehan058/MangaLens.git
+cd MangaLens
+powershell -ExecutionPolicy Bypass -File .\scripts\setup_deps.ps1
+```
+
+**macOS / Linux:**
+```bash
+git clone https://github.com/yangyuehan058/MangaLens.git
+cd MangaLens
+chmod +x scripts/setup_deps.sh
+./scripts/setup_deps.sh
+```
+
+The setup script:
+1. Clones `ggml-org/llama.cpp` pinned at commit `525dba5653262812d0a607e9ef1d81a9c74a2fee` into `third_party/llama.cpp/`;
+2. Downloads all 5 built-in OCR/detection `.onnx` models from HuggingFace into `app/src/main/assets/ocr/` and verifies each SHA-256 checksum.
+
+### 3. Build
+- Open the project root in **Android Studio** and run `app` (`debug` includes `arm64-v8a` + `x86_64`; `release` targets `arm64-v8a` only);
+- Or from CLI with Gradle 8.12:
+  ```bash
+  gradle assembleRelease
+  ```
+
+> **Notes**:
+> - `app/build.gradle.kts` currently signs the `release` variant with the `debug` keystore for convenient sideload testing. Replace it with a dedicated release keystore before any store distribution.
+> - `settings.gradle.kts` includes an Aliyun Maven mirror alongside Google Maven and Maven Central; adjust repository ordering if desired for your region.
+
+## Project Layout
+
+```text
+MangaLens/
+├── app/src/main/
+│   ├── assets/
+│   │   ├── models_manifest.json     # Unified manifest for LLMs and optional OCR packs
+│   │   └── ocr/                     # Dictionaries tracked in Git; .onnx fetched via script
+│   ├── cpp/                         # llama.cpp JNI bridge & CMakeLists.txt
+│   ├── java/com/mangalens/app/
+│   │   ├── core/                    # Device profiler, settings store, bitmap utils, data models
+│   │   ├── engine/                  # BubbleDetector, PpOcrEngine, LlamaBridge, prompt adapters
+│   │   ├── modelhub/                # Manifest registry, resumable downloader, SHA-256 & local import
+│   │   ├── service/                 # MediaProjection service, floating ball & overlay view
+│   │   └── ui/                      # Home, Model Hub, Debug Test, Settings, Onboarding & components
+│   └── res/                         # Adaptive vector launcher icon & themes
+├── docs/images/                     # README preview assets
+├── scripts/                         # Dependency & OCR model setup scripts (ps1 / sh)
+├── LICENSE                          # Apache-2.0
+└── NOTICE                           # Third-party software & model notices
+```
+
+## Status & Known Limitations
+
+- Current version: `v0.4.0-alpha` (`minSdk 26`), verified on Android 15 emulator and sideloaded physical device testing.
+- Reader apps protected with `FLAG_SECURE` block screen capture at the OS level.
+- MangaLens is a purely local translation utility and includes no cloud backend or copyrighted comic content.
+
+## License & Acknowledgements
+
+Source code is licensed under the **[Apache License 2.0](LICENSE)**. Third-party libraries and upstream models remain governed by their respective licenses (see [NOTICE](NOTICE)):
+
+- [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT)
+- [ONNX Runtime Mobile](https://github.com/microsoft/onnxruntime) (MIT)
+- [ogkalu/comic-text-and-bubble-detector](https://huggingface.co/ogkalu/comic-text-and-bubble-detector) (Apache-2.0)
+- [PaddlePaddle/PP-OCRv5](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx) & [monkt/paddleocr-onnx](https://huggingface.co/monkt/paddleocr-onnx) (Apache-2.0)
+- [tencent/Hy-MT3-1.8B-GGUF](https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF) (Apache-2.0)
+- [tencent/HY-MT1.5-1.8B-GGUF](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF) (Tencent Hunyuan License)
+- [LGAI-EXAONE/EXAONE-4.0-1.2B-GGUF](https://huggingface.co/LGAI-EXAONE/EXAONE-4.0-1.2B-GGUF) (EXAONE AI Model License)
+- [Qwen/Qwen3-0.6B-GGUF](https://huggingface.co/Qwen/Qwen3-0.6B-GGUF) (Apache-2.0)
+- UI typography and layout inspired by open-source readers such as Mihon, Kotatsu, and ReadYou.

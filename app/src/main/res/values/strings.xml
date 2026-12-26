@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">漫译 Lens</string>
+    <string name="notification_channel_name">悬浮球截屏翻译</string>
+    <string name="notification_title">漫译 Lens 运行中</string>
+    <string name="notification_text">双击悬浮球即可原地叠加翻译</string>
+</resources>

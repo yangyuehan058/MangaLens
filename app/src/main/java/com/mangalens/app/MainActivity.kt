@@ -1,0 +1,269 @@
+package com.mangalens.app
+
+import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.OpenableColumns
+import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.Science
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.Science
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.core.content.ContextCompat
+import com.mangalens.app.core.DeviceProfiler
+import com.mangalens.app.service.ScreenCaptureService
+import com.mangalens.app.ui.DebugTestScreen
+import com.mangalens.app.ui.HomeScreen
+import com.mangalens.app.ui.ModelHubScreen
+import com.mangalens.app.ui.OnboardingScreen
+import com.mangalens.app.ui.SettingsScreen
+import com.mangalens.app.ui.components.CapsuleNavItem
+import com.mangalens.app.ui.components.FloatingCapsuleNavBar
+import com.mangalens.app.ui.components.SplashIntroOverlay
+import com.mangalens.app.ui.theme.MangaLensTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private val NavItems = listOf(
+    CapsuleNavItem("首页", Icons.Rounded.Home, Icons.Outlined.Home),
+    CapsuleNavItem("模型", Icons.Rounded.Inventory2, Icons.Outlined.Inventory2),
+    CapsuleNavItem("实测", Icons.Rounded.Science, Icons.Outlined.Science),
+    CapsuleNavItem("偏好", Icons.Rounded.Tune, Icons.Outlined.Tune)
+)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val app = application as MangaLensApp
+
+        setContent {
+            var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+            var showSplash by rememberSaveable { mutableStateOf(true) }
+            val uiScope = rememberCoroutineScope()
+            val settings by app.settingsStore.state.collectAsState()
+            val catalog by app.modelRegistry.catalog.collectAsState()
+            val installedIds by app.modelRegistry.installedIds.collectAsState()
+            val tasks by app.modelDownloader.tasks.collectAsState()
+            val isRunning by ScreenCaptureService.isRunning.collectAsState()
+            var hasOverlay by remember { mutableStateOf(Settings.canDrawOverlays(this)) }
+
+            val deviceProfile = remember(installedIds) { DeviceProfiler.inspect(this) }
+            val installedBytes = remember(installedIds, tasks) { app.modelRegistry.installedSizeBytes() }
+            val activeModel = remember(settings.activeLlmModelId, installedIds, catalog) {
+                app.modelRegistry.getActiveLlmSpec(settings.activeLlmModelId)
+            }
+
+            MangaLensTheme(themeMode = settings.themeMode) {
+                val cs = MaterialTheme.colorScheme
+
+                val notifLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestPermission()
+                ) { }
+
+                LaunchedEffect(settings.onboardingCompleted, showSplash) {
+                    if (!showSplash && settings.onboardingCompleted &&
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS)
+                        != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                }
+
+                val overlayLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.StartActivityForResult()
+                ) {
+                    hasOverlay = Settings.canDrawOverlays(this)
+                }
+
+                val projectionLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.StartActivityForResult()
+                ) { res ->
+                    if (res.resultCode == Activity.RESULT_OK && res.data != null) {
+                        ScreenCaptureService.start(this, res.resultCode, res.data!!)
+                        Toast.makeText(this, "悬浮球已启动，双击原地翻译", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(this, "未授予截屏权限", Toast.LENGTH_SHORT).show()
+                    }
+                }
+
+                Box(modifier = Modifier.fillMaxSize()) {
+                    if (!settings.onboardingCompleted) {
+                        OnboardingScreen(
+                            hasOverlayPermission = Settings.canDrawOverlays(this@MainActivity).also { hasOverlay = it },
+                            hasInstalledModel = activeModel != null,
+                            onRequestOverlayPermission = {
+                                overlayLauncher.launch(
+                                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
+                                )
+                            },
+                            onOpenModelHubAfterFinish = {
+                                selectedTab = 1
+                                app.settingsStore.setOnboardingCompleted(true)
+                            },
+                            onFinish = {
+                                app.settingsStore.setOnboardingCompleted(true)
+                            }
+                        )
+                    } else {
+                        Surface(
+                            modifier = Modifier.fillMaxSize(),
+                            color = cs.background
+                        ) {
+                            Box(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
+                                AnimatedContent(
+                                    targetState = selectedTab,
+                                    transitionSpec = {
+                                        (fadeIn(tween(240, easing = FastOutSlowInEasing)) +
+                                            slideInVertically(tween(240, easing = FastOutSlowInEasing)) { it / 28 }) togetherWith
+                                            fadeOut(tween(150))
+                                    },
+                                    label = "tab_content"
+                                ) { tab ->
+                                    when (tab) {
+                                        0 -> HomeScreen(
+                                            settings = settings,
+                                            activeModel = activeModel,
+                                            isServiceRunning = isRunning,
+                                            hasOverlayPermission = Settings.canDrawOverlays(this@MainActivity).also { hasOverlay = it },
+                                            onRequestOverlayPermission = {
+                                                overlayLauncher.launch(
+                                                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
+                                                )
+                                            },
+                                            onStartCapture = {
+                                                val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                                                projectionLauncher.launch(mpm.createScreenCaptureIntent())
+                                            },
+                                            onStopCapture = { ScreenCaptureService.stop(this@MainActivity) },
+                                            onSwitchMode = { app.settingsStore.switchComicMode(it) },
+                                            onChangeStyle = { st -> app.settingsStore.update { it.copy(translationStyle = st) } },
+                                            onChangeSourceLang = { l -> app.settingsStore.update { it.copy(sourceLang = l) } },
+                                            onChangeTargetLang = { l -> app.settingsStore.update { it.copy(targetLang = l) } },
+                                            onGoModelHub = { selectedTab = 1 },
+                                            onGoTestPage = { selectedTab = 2 }
+                                        )
+                                        1 -> ModelHubScreen(
+                                            deviceProfile = deviceProfile,
+                                            catalog = catalog,
+                                            installedIds = installedIds,
+                                            activeLlmId = settings.activeLlmModelId,
+                                            installedStorageBytes = installedBytes,
+                                            tasks = tasks,
+                                            onDownload = { app.modelDownloader.startDownload(it) },
+                                            onPause = { app.modelDownloader.pauseDownload(it) },
+                                            onActivate = { spec ->
+                                                app.settingsStore.update { it.copy(activeLlmModelId = spec.id) }
+                                                Toast.makeText(this@MainActivity, "已切换为 ${spec.displayName}", Toast.LENGTH_SHORT).show()
+                                            },
+                                            onUninstall = { spec ->
+                                                app.modelRegistry.uninstall(spec)
+                                                Toast.makeText(this@MainActivity, "已卸载 ${spec.displayName}", Toast.LENGTH_SHORT).show()
+                                            },
+                                            onImportLocalGguf = { uri ->
+                                                val name = queryFileName(uri) ?: "imported_model.gguf"
+                                                val adapter = when {
+                                                    name.contains("qwen", ignoreCase = true) -> "qwen3_v1"
+                                                    name.contains("sakura", ignoreCase = true) -> "sakura_v1"
+                                                    name.contains("exaone", ignoreCase = true) -> "exaone_v1"
+                                                    else -> "hymt3_v1"
+                                                }
+                                                Toast.makeText(this@MainActivity, "正在后台导入 $name…", Toast.LENGTH_LONG).show()
+                                                uiScope.launch {
+                                                    val res = withContext(Dispatchers.IO) {
+                                                        app.modelRegistry.importLocalGguf(uri, name, adapter)
+                                                    }
+                                                    res.onSuccess { spec ->
+                                                        app.settingsStore.update { it.copy(activeLlmModelId = spec.id) }
+                                                        Toast.makeText(this@MainActivity, "已导入并启用 ${spec.displayName}", Toast.LENGTH_SHORT).show()
+                                                    }.onFailure { e ->
+                                                        Toast.makeText(this@MainActivity, "导入失败：${e.message}", Toast.LENGTH_LONG).show()
+                                                    }
+                                                }
+                                            }
+                                        )
+                                        2 -> DebugTestScreen(
+                                            settings = settings,
+                                            pipeline = app.pipeline,
+                                            onSwitchMode = { app.settingsStore.switchComicMode(it) }
+                                        )
+                                        else -> SettingsScreen(
+                                            settings = settings,
+                                            onUpdate = { app.settingsStore.update(it) },
+                                            onAddGlossary = { s, t -> app.settingsStore.addGlossary(s, t) },
+                                            onRemoveGlossary = { s -> app.settingsStore.removeGlossary(s) },
+                                            onClearContext = {
+                                                app.pipeline.clearContextMemory()
+                                                Toast.makeText(this@MainActivity, "已清空跨页语境记忆", Toast.LENGTH_SHORT).show()
+                                            },
+                                            onReplayOnboarding = { app.settingsStore.setOnboardingCompleted(false) }
+                                        )
+                                    }
+                                }
+
+                                // Floating Capsule Navigation Bar hovering cleanly over page content
+                                FloatingCapsuleNavBar(
+                                    items = NavItems,
+                                    selectedIndex = selectedTab,
+                                    onSelect = { selectedTab = it },
+                                    modifier = Modifier.align(Alignment.BottomCenter)
+                                )
+                            }
+                        }
+                    }
+
+                    // Opening brand splash overlay (~1.15s)
+                    if (showSplash) {
+                        SplashIntroOverlay(onFinished = { showSplash = false })
+                    }
+                }
+            }
+        }
+    }
+
+    private fun queryFileName(uri: Uri): String? {
+        return contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+    }
+}

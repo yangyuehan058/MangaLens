@@ -1,0 +1,3 @@
+-keep class com.mangalens.app.engine.LlamaBridge { *; }
+-keep class ai.onnxruntime.** { *; }
+-keepattributes *Annotation*, Signature

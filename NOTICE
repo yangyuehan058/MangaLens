@@ -1,0 +1,24 @@
+MangaLens (漫译 Lens)
+Copyright 2026 MangaLens Contributors
+
+This project is licensed under the Apache License, Version 2.0.
+
+This product integrates or references the following third-party open-source
+software and models, each governed by its own upstream license:
+
+Software & Runtimes
+- llama.cpp (https://github.com/ggml-org/llama.cpp) — MIT License
+- ONNX Runtime Mobile (https://github.com/microsoft/onnxruntime) — MIT License
+- OkHttp (https://github.com/square/okhttp) — Apache License 2.0
+- Jetpack Compose / AndroidX — Apache License 2.0
+- kotlinx.coroutines / kotlinx.serialization — Apache License 2.0
+
+Models (NOT bundled in this Git repository; downloaded via setup scripts or in-app Model Hub)
+- ogkalu/comic-text-and-bubble-detector — Apache License 2.0
+- PaddlePaddle/PP-OCRv5_mobile_det_onnx & PP-OCRv5_mobile_rec_onnx — Apache License 2.0
+- monkt/paddleocr-onnx (Korean / English / Latin packs) — Apache License 2.0
+- l0wgear/manga-ocr-2025-onnx — Apache License 2.0
+- tencent/Hy-MT3-1.8B-GGUF — Apache License 2.0
+- tencent/HY-MT1.5-1.8B-GGUF — Tencent Hunyuan License
+- LGAI-EXAONE/EXAONE-4.0-1.2B-GGUF — EXAONE AI Model License
+- Qwen/Qwen3-0.6B-GGUF — Apache License 2.0

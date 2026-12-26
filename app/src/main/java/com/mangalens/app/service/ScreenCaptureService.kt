@@ -1,0 +1,403 @@
+package com.mangalens.app.service
+
+import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.ImageReader
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.IBinder
+import android.util.DisplayMetrics
+import android.util.Log
+import android.view.WindowManager
+import androidx.core.app.NotificationCompat
+import com.mangalens.app.MainActivity
+import com.mangalens.app.MangaLensApp
+import com.mangalens.app.R
+import com.mangalens.app.core.BitmapUtils
+import com.mangalens.app.engine.LlamaBridge
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+class ScreenCaptureService : Service() {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var projection: MediaProjection? = null
+    private var virtualDisplay: VirtualDisplay? = null
+    private var imageReader: ImageReader? = null
+    private var captureThread: HandlerThread? = null
+    private var captureHandler: Handler? = null
+    private var overlayManager: FloatingOverlayManager? = null
+    private var translateJob: Job? = null
+    private var scrollWatchJob: Job? = null
+    private var lastOverlayBaselineLuma: ByteArray? = null
+    private var overlayShownAtMs: Long = 0L
+    private var consecutiveScrollDiffs: Int = 0
+    private var screenW = 1080
+    private var screenH = 2400
+    private var densityDpi = 420
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        createNotificationChannel()
+        captureThread = HandlerThread("MangaLensCapture").apply { start() }
+        captureHandler = Handler(captureThread!!.looper)
+
+        val dm = DisplayMetrics()
+        val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        @Suppress("DEPRECATION")
+        wm.defaultDisplay.getRealMetrics(dm)
+        screenW = dm.widthPixels
+        screenH = dm.heightPixels
+        densityDpi = dm.densityDpi
+
+        val app = application as MangaLensApp
+        overlayManager = FloatingOverlayManager(
+            context = this,
+            onDoubleTapTranslate = { triggerScreenTranslate() },
+            onSwitchComicMode = { mode ->
+                app.settingsStore.switchComicMode(mode)
+                overlayManager?.updateStyle(mode, app.settingsStore.current.layoutStyle, app.settingsStore.current.translationStyle)
+                overlayManager?.showStatus("已切换：${mode.shortName}模式")
+            },
+            onSwitchTranslationStyle = { style ->
+                app.settingsStore.update { it.copy(translationStyle = style) }
+                overlayManager?.updateStyle(app.settingsStore.current.comicMode, app.settingsStore.current.layoutStyle, style)
+                overlayManager?.showStatus("翻译风格：${style.displayName}")
+            },
+            onSetAutoLang = {
+                app.settingsStore.update { it.copy(sourceLang = com.mangalens.app.core.Lang.AUTO, targetLang = com.mangalens.app.core.Lang.ZH_HANS) }
+                overlayManager?.showStatus("自动识别 → 简体中文")
+            },
+            onRetranslateBubble = { bubble, onDone ->
+                scope.launch {
+                    val text = app.pipeline.retranslateSingle(bubble.sourceText, app.settingsStore.current)
+                    onDone(text)
+                }
+            },
+            onAddGlossary = { src, tgt -> app.settingsStore.addGlossary(src, tgt) },
+            onOpenMainApp = {
+                startActivity(Intent(this, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                })
+            },
+            onStopService = { stopSelf() }
+        )
+        overlayManager?.updateStyle(
+            app.settingsStore.current.comicMode,
+            app.settingsStore.current.layoutStyle,
+            app.settingsStore.current.translationStyle
+        )
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP -> {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_FREE_MEM -> {
+                scope.launch {
+                    LlamaBridge.unload()
+                    overlayManager?.showStatus("已释放翻译模型内存")
+                    delay(1500)
+                    overlayManager?.showStatus(null)
+                }
+                return START_STICKY
+            }
+            ACTION_TRIGGER_TRANSLATE -> {
+                triggerScreenTranslate()
+                return START_STICKY
+            }
+        }
+
+        val notification = buildNotification()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+        } else {
+            startForeground(NOTIF_ID, notification)
+        }
+
+        val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED) ?: Activity.RESULT_CANCELED
+        val resultData = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent?.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent?.getParcelableExtra(EXTRA_RESULT_DATA)
+        }
+
+        if (resultCode == Activity.RESULT_OK && resultData != null) {
+            setupProjection(resultCode, resultData)
+            overlayManager?.showFloatingBall()
+            _isRunning.value = true
+            startScrollWatcher()
+        } else {
+            Log.e(TAG, "Missing MediaProjection grant")
+            stopSelf()
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun setupProjection(resultCode: Int, resultData: Intent) {
+        releaseProjection()
+        val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        val mp = mpm.getMediaProjection(resultCode, resultData) ?: return
+        mp.registerCallback(object : MediaProjection.Callback() {
+            override fun onStop() {
+                Log.i(TAG, "MediaProjection stopped by system")
+                stopSelf()
+            }
+        }, captureHandler)
+
+        val reader = ImageReader.newInstance(screenW, screenH, PixelFormat.RGBA_8888, 2)
+        val vd = mp.createVirtualDisplay(
+            "MangaLensDisplay",
+            screenW, screenH, densityDpi,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+            reader.surface, null, captureHandler
+        )
+        projection = mp
+        imageReader = reader
+        virtualDisplay = vd
+    }
+
+    private fun grabLatestFrame(): Bitmap? {
+        val reader = imageReader ?: return null
+        val image = reader.acquireLatestImage() ?: return null
+        return try {
+            val plane = image.planes[0]
+            val buffer = plane.buffer
+            val pixelStride = plane.pixelStride
+            val rowStride = plane.rowStride
+            val rowPadding = rowStride - pixelStride * image.width
+            val padded = Bitmap.createBitmap(
+                image.width + rowPadding / pixelStride,
+                image.height,
+                Bitmap.Config.ARGB_8888
+            )
+            padded.copyPixelsFromBuffer(buffer)
+            if (rowPadding == 0) padded
+            else {
+                val cropped = Bitmap.createBitmap(padded, 0, 0, image.width, image.height)
+                padded.recycle()
+                cropped
+            }
+        } finally {
+            image.close()
+        }
+    }
+
+    fun triggerScreenTranslate() {
+        if (translateJob?.isActive == true) {
+            overlayManager?.showStatus("正在翻译当前页…")
+            return
+        }
+        translateJob = scope.launch {
+            val app = application as MangaLensApp
+            val settings = app.settingsStore.current
+            overlayManager?.updateStyle(settings.comicMode, settings.layoutStyle, settings.translationStyle)
+
+            // Hide ball & old overlay briefly so capture gets clean manga pixels
+            lastOverlayBaselineLuma = null
+            consecutiveScrollDiffs = 0
+            overlayManager?.hideTranslationOverlay()
+            overlayManager?.setBallVisible(false)
+            delay(180L)
+
+            val frame = grabLatestFrame()
+            overlayManager?.setBallVisible(true)
+            overlayManager?.setBallState(FloatingOverlayManager.BallState.TRANSLATING)
+            if (frame == null) {
+                overlayManager?.setBallState(FloatingOverlayManager.BallState.IDLE)
+                overlayManager?.showStatus("截屏帧获取失败，请再试一次")
+                delay(1500)
+                overlayManager?.showStatus(null)
+                return@launch
+            }
+
+            val fw = frame.width
+            val fh = frame.height
+            overlayManager?.showStatus("正在定位气泡与文字…")
+
+            val result = app.pipeline.translatePage(
+                bitmap = frame,
+                settings = settings,
+                useCache = true,
+                onProgress = { msg -> overlayManager?.showStatus(msg) },
+                onPartialResult = { partial ->
+                    // Show early bubbles immediately while remaining chunks finish translating!
+                    overlayShownAtMs = System.currentTimeMillis()
+                    overlayManager?.renderResult(
+                        partial, fw, fh, settings.showOriginalBorderHint, isPartial = true
+                    )
+                }
+            )
+            frame.recycle()
+
+            overlayManager?.setBallState(FloatingOverlayManager.BallState.DONE)
+            overlayShownAtMs = System.currentTimeMillis()
+            overlayManager?.renderResult(
+                result, fw, fh, settings.showOriginalBorderHint, isPartial = false
+            )
+
+            // CRITICAL FIX: Wait for SurfaceFlinger to composite the new translation overlay,
+            // THEN capture the post-overlay frame as the scroll-watcher baseline so the overlay
+            // NEVER mistakes its own white masks for a page turn and vanishes!
+            delay(380L)
+            captureOverlayBaseline()
+            delay(1200L)
+            overlayManager?.setBallState(FloatingOverlayManager.BallState.IDLE)
+        }
+    }
+
+    private fun captureOverlayBaseline() {
+        val postFrame = grabLatestFrame() ?: return
+        lastOverlayBaselineLuma = BitmapUtils.computeMidRegionLuma(postFrame, 32)
+        consecutiveScrollDiffs = 0
+        postFrame.recycle()
+    }
+
+    private fun startScrollWatcher() {
+        scrollWatchJob?.cancel()
+        scrollWatchJob = scope.launch {
+            while (isActive) {
+                delay(750L)
+                val app = application as MangaLensApp
+                if (!app.settingsStore.current.autoClearOnScroll) continue
+                if (translateJob?.isActive == true) continue
+                val prev = lastOverlayBaselineLuma ?: continue
+                // Never auto-clear during minimum reading grace period (3.2s after appearing)
+                if (System.currentTimeMillis() - overlayShownAtMs < 3200L) continue
+                val frame = grabLatestFrame() ?: continue
+                val cur = BitmapUtils.computeMidRegionLuma(frame, 32)
+                frame.recycle()
+                val diff = BitmapUtils.meanAbsDiff(prev, cur)
+                if (diff > 32f) {
+                    consecutiveScrollDiffs++
+                    // Require 2 consecutive changed frames (~1.5s) to confirm real scroll/page turn
+                    if (consecutiveScrollDiffs >= 2) {
+                        lastOverlayBaselineLuma = null
+                        consecutiveScrollDiffs = 0
+                        overlayManager?.clearTranslationOverlay()
+                    }
+                } else {
+                    consecutiveScrollDiffs = 0
+                }
+            }
+        }
+    }
+
+    private fun releaseProjection() {
+        virtualDisplay?.release()
+        virtualDisplay = null
+        imageReader?.close()
+        imageReader = null
+        projection?.stop()
+        projection = null
+    }
+
+    private fun buildNotification(): Notification {
+        val openIntent = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val stopIntent = PendingIntent.getService(
+            this, 1, Intent(this, ScreenCaptureService::class.java).apply { action = ACTION_STOP },
+            PendingIntent.FLAG_IMMUTABLE
+        )
+        val freeIntent = PendingIntent.getService(
+            this, 2, Intent(this, ScreenCaptureService::class.java).apply { action = ACTION_FREE_MEM },
+            PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_menu_search)
+            .setContentTitle(getString(R.string.notification_title))
+            .setContentText(getString(R.string.notification_text))
+            .setContentIntent(openIntent)
+            .setOngoing(true)
+            .addAction(0, "释放内存", freeIntent)
+            .addAction(0, "关闭", stopIntent)
+            .build()
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = getSystemService(NotificationManager::class.java)
+            nm.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_ID,
+                    getString(R.string.notification_channel_name),
+                    NotificationManager.IMPORTANCE_LOW
+                )
+            )
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        _isRunning.value = false
+        scrollWatchJob?.cancel()
+        translateJob?.cancel()
+        scope.cancel()
+        overlayManager?.destroy()
+        overlayManager = null
+        releaseProjection()
+        captureThread?.quitSafely()
+        captureThread = null
+    }
+
+    companion object {
+        private const val TAG = "ScreenCaptureService"
+        private const val CHANNEL_ID = "mangalens_capture"
+        private const val NOTIF_ID = 1001
+        const val EXTRA_RESULT_CODE = "result_code"
+        const val EXTRA_RESULT_DATA = "result_data"
+        const val ACTION_STOP = "com.mangalens.action.STOP"
+        const val ACTION_FREE_MEM = "com.mangalens.action.FREE_MEM"
+        const val ACTION_TRIGGER_TRANSLATE = "com.mangalens.action.TRIGGER_TRANSLATE"
+
+        private val _isRunning = MutableStateFlow(false)
+        val isRunning: StateFlow<Boolean> = _isRunning
+
+        fun start(context: Context, resultCode: Int, data: Intent) {
+            val intent = Intent(context, ScreenCaptureService::class.java).apply {
+                putExtra(EXTRA_RESULT_CODE, resultCode)
+                putExtra(EXTRA_RESULT_DATA, data)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        }
+
+        fun stop(context: Context) {
+            context.startService(Intent(context, ScreenCaptureService::class.java).apply {
+                action = ACTION_STOP
+            })
+        }
+    }
+}
