@@ -68,6 +68,8 @@ class ModelRegistry(private val context: Context) {
     }
 
     fun isInstalled(spec: ModelSpec): Boolean {
+        if (spec.isBuiltin) return true
+        if (spec.comingSoon) return false
         if (spec.category == "translation_llm") {
             return getInstalledModelFile(spec) != null
         }
@@ -75,7 +77,7 @@ class ModelRegistry(private val context: Context) {
         val dir = modelDir(spec)
         return spec.downloadFiles.all { df ->
             val f = File(dir, df.fileName)
-            f.exists() && f.length() > 256L
+            f.exists() && (if (df.sizeBytes > 0) f.length() == df.sizeBytes else f.length() > 256L)
         }
     }
 
@@ -94,6 +96,7 @@ class ModelRegistry(private val context: Context) {
     }
 
     fun uninstall(spec: ModelSpec): Boolean {
+        if (spec.isBuiltin) return false
         val dir = modelDir(spec)
         val ok = if (dir.exists()) dir.deleteRecursively() else true
         val direct = File(modelsRootDir, spec.fileName)

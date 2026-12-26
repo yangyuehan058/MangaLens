@@ -84,6 +84,8 @@ class MainActivity : ComponentActivity() {
             val catalog by app.modelRegistry.catalog.collectAsState()
             val installedIds by app.modelRegistry.installedIds.collectAsState()
             val tasks by app.modelDownloader.tasks.collectAsState()
+            val routeLatencies by app.modelDownloader.routeLatencies.collectAsState()
+            val isProbingRoutes by app.modelDownloader.isProbingRoutes.collectAsState()
             val isRunning by ScreenCaptureService.isRunning.collectAsState()
             var hasOverlay by remember { mutableStateOf(Settings.canDrawOverlays(this)) }
 
@@ -188,9 +190,17 @@ class MainActivity : ComponentActivity() {
                                             catalog = catalog,
                                             installedIds = installedIds,
                                             activeLlmId = settings.activeLlmModelId,
+                                            downloadRoute = settings.downloadRoute,
+                                            routeLatencies = routeLatencies,
+                                            isProbingRoutes = isProbingRoutes,
                                             installedStorageBytes = installedBytes,
                                             tasks = tasks,
-                                            onDownload = { app.modelDownloader.startDownload(it) },
+                                            onChangeDownloadRoute = { route ->
+                                                app.settingsStore.update { it.copy(downloadRoute = route) }
+                                                Toast.makeText(this@MainActivity, "已切换线路：${route.shortName}", Toast.LENGTH_SHORT).show()
+                                            },
+                                            onProbeRoutes = { app.modelDownloader.probeRoutes() },
+                                            onDownload = { app.modelDownloader.startDownload(it, settings.downloadRoute) },
                                             onPause = { app.modelDownloader.pauseDownload(it) },
                                             onActivate = { spec ->
                                                 app.settingsStore.update { it.copy(activeLlmModelId = spec.id) }

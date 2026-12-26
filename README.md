@@ -45,11 +45,10 @@
 - **文风控制与跨页上下文记忆**：
   - 适配腾讯混元 `Hy-MT3` 官方【风格控制】模板，内置 6 种预设（日常口语、韩漫张力、恋爱细腻、热血战斗、搞笑吐槽、奇幻古风），并支持自定义口吻说明与采样温度调节（`0.0` / `0.22` / `0.42`）。
   - 维护最近 4 组「原文 ⇒ 译文」双语跨页上下文记忆，以及可清空/编辑的术语表。
-- **开放模型中心 & 按机型自由选模**：
+- **开放模型中心 & 多线路国内直连**：
   - 启动自动检测设备内存、可用存储与 CPU 架构（`arm64-v8a` / `x86_64`），为每个模型自动标注适配状态。
-  - 共用同一 `llama.cpp` 推理底座，单模型互斥加载防 OOM，支持闲置自动卸载省内存。
-  - 支持断点续传、SHA-256 校验与原子切换；主推混元模型同时提供 ModelScope（国内）与 HuggingFace（全球）双源镜像。
-  - 支持导入任意本地 `.gguf` 权重文件，也支持按需扩展韩/英/法西/日漫专精 OCR 包。
+  - **所有可下载模型**（`Hy-MT3 1.8B`、`HY-MT1.5 1.8B`、`EXAONE 4.0 1.2B`、`Qwen3 0.6B` 与法/西语 `PP-OCRv5`）均提供 **ModelScope 魔搭国内直连 / HF-Mirror 国内镜像 / HuggingFace 官方** 三线源，支持手动切换线路、一键测延迟、断点续传与全量 SHA-256 校验。
+  - 共用同一 `llama.cpp` 推理底座，单模型互斥加载防 OOM，支持闲置自动卸载省内存；支持导入任意本地 `.gguf` 权重文件。
 - **极简纸墨 UI 与动效**：参照 Mihon / ReadYou 排版美学，提供纸感浅色 / 炭墨深色 / 跟随系统三档主题、悬浮胶囊弹簧底栏、自适应矢量图标、开局动画与 3 步滑动新手引导。
 
 ## 界面与流程预览
@@ -76,12 +75,13 @@
 
 ### 2. 可选扩展翻译小模型（`models_manifest.json` 清单，应用内下载或本地导入）
 
-| 推荐档位 | 模型 | 量化 / 体积 | 下载源 | 说明 |
+| 推荐档位 | 模型 | 量化 / 体积 | 下载源（三线可切换） | 说明 |
 | :--- | :--- | :---: | :--- | :--- |
-| 6–8GB+ 主力推荐 | `tencent/Hy-MT3-1.8B-GGUF` | `Q4_K_M` · 1.26 GB | ModelScope / HuggingFace | 102 语种互译，强化 OCR 错字容错与本地化口语 |
-| 6GB+ 更轻备选 | `tencent/HY-MT1.5-1.8B-GGUF` | `Q4_K_M` · 1.06 GB | ModelScope / HuggingFace | 比 Hy-MT3 轻约 200 MB |
-| 4–6GB 韩漫轻选 | `LGAI-EXAONE/EXAONE-4.0-1.2B-GGUF` | `Q4_K_M` · 775 MB | HuggingFace | 韩语原生轻量模型，敬语与语感自然 |
-| 3–4GB 老机极速 | `Qwen/Qwen3-0.6B-GGUF` | `Q8_0` · 610 MB | HuggingFace | 低内存稳定运行，支持禁思考极速吐字 |
+| 6–8GB+ 主力推荐 | `tencent/Hy-MT3-1.8B-GGUF` | `Q4_K_M` · 1.26 GB | ModelScope / HF-Mirror / HuggingFace | 102 语种互译，强化 OCR 错字容错与本地化口语 |
+| 6GB+ 更轻备选 | `tencent/HY-MT1.5-1.8B-GGUF` | `Q4_K_M` · 1.06 GB | ModelScope / HF-Mirror / HuggingFace | 比 Hy-MT3 轻约 200 MB |
+| 4–6GB 韩漫轻选 | `LGAI-EXAONE/EXAONE-4.0-1.2B-GGUF` | `Q4_K_M` · 775 MB | ModelScope / HF-Mirror / HuggingFace | 韩语原生轻量模型，敬语与语感自然 |
+| 3–4GB 老机极速 | `Qwen/Qwen3-0.6B-GGUF` | `Q8_0` · 610 MB | ModelScope / HF-Mirror / HuggingFace | 低内存稳定运行，支持禁思考极速吐字 |
+| 欧洲语系 OCR | `PaddlePaddle/latin_PP-OCRv5_mobile_rec_onnx` | `FP32` · 7.7 MB | ModelScope / HF-Mirror / HuggingFace | 官方拉丁语系扩展包（韩/英/日/中已随包内置） |
 
 ## 系统架构
 

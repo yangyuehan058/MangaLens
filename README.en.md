@@ -45,10 +45,10 @@ After installing, open the **Models** tab in the app to download a translation L
 - **Style Control & Cross-Page Context**:
   - Supports `Hy-MT3` style-control prompting with 6 presets (Natural, Manhwa Drama, Romance, Action, Humor, Fantasy), custom tone notes, and adjustable sampling temperature (`0.0` / `0.22` / `0.42`).
   - Keeps a rolling 4-pair bilingual cross-page context memory (`source ⇒ target`) alongside a configurable glossary.
-- **Open Model Hub & Device-Aware Recommendations**:
+- **Open Model Hub & Switchable Mirrors (CN-Friendly)**:
   - Automatically profiles device RAM, free storage, and CPU ABI (`arm64-v8a` / `x86_64`) to badge each model accordingly.
-  - Shares a single `llama.cpp` runtime across models, enforces single-model mutual exclusion to prevent OOM, and auto-unloads idle models.
-  - Resumable downloads with SHA-256 verification and atomic swap; dual mirrors (ModelScope & HuggingFace) for Hunyuan models, plus local `.gguf` import and optional OCR packs.
+  - **Every downloadable model** (`Hy-MT3 1.8B`, `HY-MT1.5 1.8B`, `EXAONE 4.0 1.2B`, `Qwen3 0.6B`, and Latin `PP-OCRv5`) provides 3 verified routes: **ModelScope (CN Direct) / HF-Mirror / HuggingFace Official**, with an in-app route switcher, latency probe, resumable downloads, and full SHA-256 verification.
+  - Shares a single `llama.cpp` runtime across models, enforces single-model mutual exclusion to prevent OOM, auto-unloads idle models, and supports local `.gguf` import.
 - **Editorial Paper & Ink UI**: Inspired by Mihon / ReadYou—light paper, dark charcoal, and follow-system themes, a spring-animated floating capsule nav bar, adaptive vector launcher icon, splash animation, and a 3-step animated onboarding flow.
 
 ## Previews
@@ -75,12 +75,13 @@ After installing, open the **Models** tab in the app to download a translation L
 
 ### 2. Optional Translation LLMs (listed in `models_manifest.json`, downloadable in-app or via `.gguf` import)
 
-| Device Tier | Model | Quant / Size | Sources | Notes |
+| Device Tier | Model | Quant / Size | Sources (Switchable) | Notes |
 | :--- | :--- | :---: | :--- | :--- |
-| 6–8 GB+ (Primary) | `tencent/Hy-MT3-1.8B-GGUF` | `Q4_K_M` · 1.26 GB | ModelScope / HuggingFace | 102 languages, OCR typo tolerance & colloquial style control |
-| 6 GB+ (Lighter alt) | `tencent/HY-MT1.5-1.8B-GGUF` | `Q4_K_M` · 1.06 GB | ModelScope / HuggingFace | ~200 MB smaller than Hy-MT3 |
-| 4–6 GB (Korean focus) | `LGAI-EXAONE/EXAONE-4.0-1.2B-GGUF` | `Q4_K_M` · 775 MB | HuggingFace | Lightweight Korean-first model for natural honorifics |
-| 3–4 GB (Entry / fast) | `Qwen/Qwen3-0.6B-GGUF` | `Q8_0` · 610 MB | HuggingFace | Fast low-RAM option with thinking disabled |
+| 6–8 GB+ (Primary) | `tencent/Hy-MT3-1.8B-GGUF` | `Q4_K_M` · 1.26 GB | ModelScope / HF-Mirror / HuggingFace | 102 languages, OCR typo tolerance & colloquial style control |
+| 6 GB+ (Lighter alt) | `tencent/HY-MT1.5-1.8B-GGUF` | `Q4_K_M` · 1.06 GB | ModelScope / HF-Mirror / HuggingFace | ~200 MB smaller than Hy-MT3 |
+| 4–6 GB (Korean focus) | `LGAI-EXAONE/EXAONE-4.0-1.2B-GGUF` | `Q4_K_M` · 775 MB | ModelScope / HF-Mirror / HuggingFace | Lightweight Korean-first model for natural honorifics |
+| 3–4 GB (Entry / fast) | `Qwen/Qwen3-0.6B-GGUF` | `Q8_0` · 610 MB | ModelScope / HF-Mirror / HuggingFace | Fast low-RAM option with thinking disabled |
+| European OCR pack | `PaddlePaddle/latin_PP-OCRv5_mobile_rec_onnx` | `FP32` · 7.7 MB | ModelScope / HF-Mirror / HuggingFace | Official Latin pack (KO / EN / JA / ZH are bundled) |
 
 ## Architecture
 

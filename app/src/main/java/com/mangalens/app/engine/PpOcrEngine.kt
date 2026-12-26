@@ -55,26 +55,33 @@ class PpOcrEngine(
 
     @Synchronized
     private fun getRecForLang(lang: Lang): Pair<OrtSession, List<String>> {
-        val packKey = when (lang) {
-            Lang.KO -> "ko"
-            Lang.EN -> "en"
+        val customDir = File(context.filesDir, "models")
+        val latinOfficialOnnx = File(customDir, "ocr-latin-ppv5/inference.onnx")
+        val latinOfficialYml = File(customDir, "ocr-latin-ppv5/inference.yml")
+        val latinLegacyOnnx = File(customDir, "ocr-latin-ppv5/rec.onnx")
+        val latinLegacyDict = File(customDir, "ocr-latin-ppv5/dict.txt")
+        val useLatinOfficial = (lang == Lang.FR || lang == Lang.ES) &&
+            latinOfficialOnnx.exists() && latinOfficialYml.exists()
+        val useLatinLegacy = !useLatinOfficial && (lang == Lang.FR || lang == Lang.ES) &&
+            latinLegacyOnnx.exists() && latinLegacyDict.exists()
+
+        val packKey = when {
+            useLatinOfficial -> "latin_official"
+            useLatinLegacy -> "latin_legacy"
+            lang == Lang.KO -> "ko"
+            lang == Lang.EN -> "en"
             else -> "ppv5"
         }
         recSessions[packKey]?.let { return it }
 
-        // Also prefer user-downloaded Latin pack for FR/ES if installed
-        val customDir = File(context.filesDir, "models")
-        val (modelFile, dictFile) = when {
-            (lang == Lang.FR || lang == Lang.ES) &&
-                File(customDir, "ocr-latin-ppv5/rec.onnx").exists() &&
-                File(customDir, "ocr-latin-ppv5/dict.txt").exists() -> {
-                File(customDir, "ocr-latin-ppv5/rec.onnx") to File(customDir, "ocr-latin-ppv5/dict.txt")
-            }
-            packKey == "ko" -> {
+        val (modelFile, dictFile) = when (packKey) {
+            "latin_official" -> latinOfficialOnnx to latinOfficialYml
+            "latin_legacy" -> latinLegacyOnnx to latinLegacyDict
+            "ko" -> {
                 copyAssetIfNeeded("ocr/ko/rec.onnx", File(context.filesDir, "builtin_models/ko_rec.onnx")) to
                     copyAssetIfNeeded("ocr/ko/dict.txt", File(context.filesDir, "builtin_models/ko_dict.txt"))
             }
-            packKey == "en" -> {
+            "en" -> {
                 copyAssetIfNeeded("ocr/en/rec.onnx", File(context.filesDir, "builtin_models/en_rec.onnx")) to
                     copyAssetIfNeeded("ocr/en/dict.txt", File(context.filesDir, "builtin_models/en_dict.txt"))
             }
@@ -84,12 +91,43 @@ class PpOcrEngine(
             }
         }
 
-        val dict = dictFile.readLines(Charsets.UTF_8).map { it.trimEnd('\r', '\n') }
+        val dict = if (dictFile.name.endsWith(".yml", ignoreCase = true)) {
+            parsePaddleYmlDict(dictFile)
+        } else {
+            dictFile.readLines(Charsets.UTF_8).map { it.trimEnd('\r', '\n') }
+        }
         val sess = env.createSession(modelFile.absolutePath, defaultOpts())
         val pair = sess to dict
         recSessions[packKey] = pair
         Log.i(TAG, "PP-OCRv5 rec [$packKey] loaded (dict=${dict.size})")
         return pair
+    }
+
+    private fun parsePaddleYmlDict(ymlFile: File): List<String> {
+        val result = mutableListOf<String>()
+        var inDict = false
+        for (raw in ymlFile.readLines(Charsets.UTF_8)) {
+            val line = raw.trimEnd('\r')
+            if (line.startsWith("character_dict:")) {
+                inDict = true
+                continue
+            }
+            if (!inDict) continue
+            if (line.startsWith("  - ")) {
+                var value = line.substring(4)
+                if (value.length >= 2 && value.startsWith("'") && value.endsWith("'")) {
+                    value = value.substring(1, value.length - 1).replace("''", "'")
+                } else if (value.length >= 2 && value.startsWith("\"") && value.endsWith("\"")) {
+                    value = value.substring(1, value.length - 1)
+                        .replace("\\\"", "\"")
+                        .replace("\\\\", "\\")
+                }
+                result.add(value)
+            } else if (line.isNotBlank() && !line.startsWith(" ")) {
+                break
+            }
+        }
+        return result
     }
 
     fun recognizeBubble(

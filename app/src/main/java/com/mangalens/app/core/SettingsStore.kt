@@ -21,6 +21,7 @@ data class AppSettings(
     val showOriginalBorderHint: Boolean = false,
     val idleUnloadMinutes: Int = 5,
     val activeLlmModelId: String = "tx-hymt3-1.8b-q4km",
+    val downloadRoute: DownloadRoute = DownloadRoute.AUTO,
     val llmThreads: Int = 4,
     val onboardingCompleted: Boolean = false,
     val glossary: List<GlossaryEntry> = emptyList()
@@ -55,6 +56,10 @@ class SettingsStore(context: Context) {
         val glossary = runCatching { json.decodeFromString<List<GlossaryEntry>>(glossaryRaw) }
             .getOrDefault(emptyList())
 
+        val downloadRoute = prefs.getString("download_route", DownloadRoute.AUTO.name)
+            ?.let { runCatching { DownloadRoute.valueOf(it) }.getOrNull() }
+            ?: DownloadRoute.AUTO
+
         val cores = Runtime.getRuntime().availableProcessors()
         val defaultThreads = if (cores >= 6) 4 else 2
 
@@ -72,6 +77,7 @@ class SettingsStore(context: Context) {
             showOriginalBorderHint = prefs.getBoolean("show_border_hint", false),
             idleUnloadMinutes = prefs.getInt("idle_unload_min", 5),
             activeLlmModelId = prefs.getString("active_llm_id", "tx-hymt3-1.8b-q4km") ?: "tx-hymt3-1.8b-q4km",
+            downloadRoute = downloadRoute,
             llmThreads = prefs.getInt("llm_threads", defaultThreads),
             onboardingCompleted = prefs.getBoolean("onboarding_completed", false),
             glossary = glossary
@@ -95,6 +101,7 @@ class SettingsStore(context: Context) {
             .putBoolean("show_border_hint", next.showOriginalBorderHint)
             .putInt("idle_unload_min", next.idleUnloadMinutes)
             .putString("active_llm_id", next.activeLlmModelId)
+            .putString("download_route", next.downloadRoute.name)
             .putInt("llm_threads", next.llmThreads)
             .putBoolean("onboarding_completed", next.onboardingCompleted)
             .putString("glossary_json", json.encodeToString(next.glossary))

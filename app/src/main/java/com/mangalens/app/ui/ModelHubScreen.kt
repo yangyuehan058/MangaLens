@@ -3,6 +3,7 @@ package com.mangalens.app.ui
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,13 +15,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -28,6 +29,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -35,9 +37,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mangalens.app.core.DeviceProfile
 import com.mangalens.app.core.DeviceProfiler
+import com.mangalens.app.core.DownloadRoute
 import com.mangalens.app.core.FitLevel
 import com.mangalens.app.core.ModelSpec
 import com.mangalens.app.modelhub.DownloadTaskState
@@ -53,8 +57,13 @@ fun ModelHubScreen(
     catalog: List<ModelSpec>,
     installedIds: Set<String>,
     activeLlmId: String,
+    downloadRoute: DownloadRoute,
+    routeLatencies: Map<DownloadRoute, Long>,
+    isProbingRoutes: Boolean,
     installedStorageBytes: Long,
     tasks: Map<String, DownloadTaskState>,
+    onChangeDownloadRoute: (DownloadRoute) -> Unit,
+    onProbeRoutes: () -> Unit,
     onDownload: (ModelSpec) -> Unit,
     onPause: (String) -> Unit,
     onActivate: (ModelSpec) -> Unit,
@@ -107,6 +116,16 @@ fun ModelHubScreen(
         }
 
         item {
+            DownloadRouteCard(
+                selected = downloadRoute,
+                latencies = routeLatencies,
+                isProbing = isProbingRoutes,
+                onSelect = onChangeDownloadRoute,
+                onProbe = onProbeRoutes
+            )
+        }
+
+        item {
             Text(
                 "翻译模型 (GGUF)",
                 style = ty.labelMedium,
@@ -139,13 +158,13 @@ fun ModelHubScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    "OCR 扩展识别包 (ONNX)",
+                    "OCR 识别包 (ONNX)",
                     style = ty.labelMedium,
                     color = cs.primary,
                     modifier = Modifier.padding(start = 4.dp)
                 )
                 Text(
-                    "基础检测器与韩 / 日 / 英 / 中识别已随包内置。",
+                    "气泡检测与多语 / 日 / 中 / 韩 / 英识别已内置，法西语支持魔搭国内直连下载。",
                     style = ty.bodySmall,
                     color = cs.onSurfaceVariant,
                     modifier = Modifier.padding(start = 4.dp)
@@ -175,6 +194,87 @@ fun ModelHubScreen(
         }
 
         item { Spacer(Modifier.height(92.dp)) }
+    }
+}
+
+@Composable
+private fun DownloadRouteCard(
+    selected: DownloadRoute,
+    latencies: Map<DownloadRoute, Long>,
+    isProbing: Boolean,
+    onSelect: (DownloadRoute) -> Unit,
+    onProbe: () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    val ty = MaterialTheme.typography
+    val isDark = cs.background.red < 0.3f
+    val okColor = if (isDark) StatusOkDark else StatusOkLight
+    val warnColor = if (isDark) StatusWarnDark else StatusWarnLight
+
+    SectionCard(contentPadding = 14.dp) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("下载线路", style = ty.titleSmall)
+                Text(
+                    selected.description,
+                    style = ty.labelSmall,
+                    color = cs.onSurfaceVariant,
+                    maxLines = 2
+                )
+            }
+            TextButton(onClick = onProbe, enabled = !isProbing) {
+                Icon(Icons.Outlined.Speed, contentDescription = null, modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(if (isProbing) "测速中…" else "测延迟", style = ty.labelSmall)
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            DownloadRoute.entries.forEach { route ->
+                val isSel = route == selected
+                val lat = latencies[route]
+                Surface(
+                    onClick = { onSelect(route) },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (isSel) cs.primaryContainer else cs.surfaceContainerHigh,
+                    border = if (isSel) BorderStroke(1.dp, cs.primary.copy(alpha = 0.5f)) else null
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            route.shortName,
+                            style = ty.labelSmall.copy(
+                                fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Normal
+                            ),
+                            color = if (isSel) cs.onPrimaryContainer else cs.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (route != DownloadRoute.AUTO && lat != null) {
+                            Text(
+                                if (lat >= 0) "${lat}ms" else "超时",
+                                style = ty.labelSmall,
+                                color = if (lat >= 0) okColor else warnColor,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -217,10 +317,16 @@ private fun ModelRow(
         ) {
             Text(spec.displayName, style = ty.titleSmall, modifier = Modifier.weight(1f))
             Text(
-                text = listOfNotNull(spec.badge.takeIf { it.isNotBlank() }, fit.label).joinToString(" · "),
+                text = when {
+                    spec.comingSoon -> spec.badge.ifBlank { "即将支持" }
+                    spec.isBuiltin -> spec.badge.ifBlank { "已内置" }
+                    else -> listOfNotNull(spec.badge.takeIf { it.isNotBlank() }, fit.label).joinToString(" · ")
+                },
                 style = ty.labelSmall,
-                color = when (fit) {
-                    FitLevel.RECOMMENDED, FitLevel.SMOOTH -> okColor
+                color = when {
+                    spec.comingSoon -> cs.onSurfaceVariant
+                    spec.isBuiltin -> okColor
+                    fit == FitLevel.RECOMMENDED || fit == FitLevel.SMOOTH -> okColor
                     else -> warnColor
                 }
             )
@@ -253,7 +359,21 @@ private fun ModelRow(
             horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (installed) {
+            if (spec.comingSoon) {
+                Text(
+                    "即将支持",
+                    style = ty.labelMedium,
+                    color = cs.onSurfaceVariant,
+                    modifier = Modifier.padding(end = 6.dp)
+                )
+            } else if (spec.isBuiltin) {
+                Text(
+                    "随包内置",
+                    style = ty.labelMedium,
+                    color = okColor,
+                    modifier = Modifier.padding(end = 6.dp)
+                )
+            } else if (installed) {
                 if (spec.category == "translation_llm") {
                     if (isActive) {
                         Text(
@@ -292,7 +412,11 @@ private fun ModelRow(
                     Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     Text(
-                        if (task?.status == DownloadTaskState.Status.PAUSED) "继续" else "下载",
+                        when (task?.status) {
+                            DownloadTaskState.Status.PAUSED -> "继续"
+                            DownloadTaskState.Status.FAILED -> "重试"
+                            else -> "下载"
+                        },
                         style = ty.labelMedium
                     )
                 }

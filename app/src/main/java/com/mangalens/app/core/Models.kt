@@ -47,6 +47,38 @@ enum class ThemeMode(val displayName: String) {
     DARK("炭墨深色")
 }
 
+enum class DownloadRoute(
+    val displayName: String,
+    val shortName: String,
+    val regionTag: String,
+    val description: String
+) {
+    AUTO(
+        displayName = "自动优选（国内优先）",
+        shortName = "自动优选",
+        regionTag = "cn",
+        description = "优先走 ModelScope 国内直连，失败自动切换 HF-Mirror / 官方源"
+    ),
+    CN_MODELSCOPE(
+        displayName = "ModelScope 魔搭",
+        shortName = "魔搭国内",
+        regionTag = "cn",
+        description = "阿里云大陆 CDN 直连，支持断点续传，国内网络首选"
+    ),
+    CN_HFMIRROR(
+        displayName = "HF-Mirror 镜像",
+        shortName = "HF 镜像",
+        regionTag = "cn_mirror",
+        description = "HuggingFace 国内镜像站，适合作为魔搭备用线路"
+    ),
+    GLOBAL_HF(
+        displayName = "HuggingFace 官方",
+        shortName = "HF 官方",
+        regionTag = "global",
+        description = "官方全球源，适合海外网络或已配置代理的环境"
+    )
+}
+
 enum class TranslationStyle(
     val displayName: String,
     val shortName: String,
@@ -213,7 +245,9 @@ data class ModelSpec(
     val promptAdapterId: String = "hymt3_v1",
     val license: String = "",
     val downloadFiles: List<ModelDownloadFile> = emptyList(),
-    val isLocalImported: Boolean = false
+    val isLocalImported: Boolean = false,
+    val isBuiltin: Boolean = false,
+    val comingSoon: Boolean = false
 )
 
 @Serializable

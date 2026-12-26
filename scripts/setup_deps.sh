@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
 # MangaLens Setup Script (macOS / Linux)
-# Fetches upstream llama.cpp (pinned commit) and built-in ONNX OCR/detection models with SHA-256 verification.
+# Fetches upstream llama.cpp (pinned commit) and built-in ONNX OCR/detection models with mirror fallback and SHA-256 verification.
+# Usage:
+#   ./scripts/setup_deps.sh                       # auto (ModelScope CN -> HF-Mirror -> HuggingFace)
+#   MIRROR=hf-mirror ./scripts/setup_deps.sh
+#   MIRROR=huggingface ./scripts/setup_deps.sh
 
 set -euo pipefail
 
+MIRROR="${MIRROR:-auto}"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LLAMA_DIR="$REPO_ROOT/third_party/llama.cpp"
 LLAMA_COMMIT="525dba5653262812d0a607e9ef1d81a9c74a2fee"
@@ -29,8 +34,8 @@ fi
 
 download_verified() {
     local rel="$1"
-    local url="$2"
-    local expected="$3"
+    local expected="$2"
+    shift 2
     local dest="$REPO_ROOT/$rel"
     mkdir -p "$(dirname "$dest")"
 
@@ -44,44 +49,62 @@ download_verified() {
         echo "==> Checksum mismatch, re-downloading $rel..."
     fi
 
-    echo "==> Downloading $rel..."
-    curl -L -C - --retry 3 -o "$dest.part" "$url"
-    local actual
-    actual="$(sha256_file "$dest.part")"
-    if [[ "$actual" != "$expected" ]]; then
-        rm -f "$dest.part"
-        echo "ERROR: SHA-256 mismatch for $rel (expected $expected, got $actual)" >&2
-        exit 1
-    fi
-    mv -f "$dest.part" "$dest"
-    echo "    OK ($actual)"
+    for url in "$@"; do
+        echo "==> Downloading $rel from $url..."
+        if curl -L -C - --retry 2 --connect-timeout 15 --max-time 300 -o "$dest.part" "$url"; then
+            local actual
+            actual="$(sha256_file "$dest.part")"
+            if [[ "$actual" == "$expected" ]]; then
+                mv -f "$dest.part" "$dest"
+                echo "    OK ($actual)"
+                return 0
+            fi
+            echo "    SHA-256 mismatch, clearing temp file..."
+            rm -f "$dest.part"
+        else
+            echo "    Failed, trying next mirror..."
+        fi
+    done
+
+    echo "ERROR: All mirrors failed for $rel" >&2
+    exit 1
+}
+
+ordered_urls() {
+    local ms="$1" hfm="$2" hf="$3"
+    case "$MIRROR" in
+        hf-mirror)   printf '%s\n' "$hfm" "$ms" "$hf" ;;
+        huggingface) printf '%s\n' "$hf" "$hfm" "$ms" ;;
+        *)           printf '%s\n' "$ms" "$hfm" "$hf" ;;
+    esac
 }
 
 if [[ "${SKIP_OCR:-0}" != "1" ]]; then
-    download_verified \
-        "app/src/main/assets/ocr/det/detector-v4-s_int8.onnx" \
-        "https://huggingface.co/ogkalu/comic-text-and-bubble-detector/resolve/main/detector-v4-s_int8.onnx" \
-        "5fe9e4f576e49d4e7e8b0e029d6d3cdc252abd4694113e1cae120e62c931ea79"
+    if [[ "$MIRROR" == "huggingface" ]]; then
+        DET_URLS=("https://huggingface.co/ogkalu/comic-text-and-bubble-detector/resolve/main/detector-v4-s_int8.onnx" "https://hf-mirror.com/ogkalu/comic-text-and-bubble-detector/resolve/main/detector-v4-s_int8.onnx")
+        KO_URLS=("https://huggingface.co/monkt/paddleocr-onnx/resolve/main/languages/korean/rec.onnx" "https://hf-mirror.com/monkt/paddleocr-onnx/resolve/main/languages/korean/rec.onnx")
+        EN_URLS=("https://huggingface.co/monkt/paddleocr-onnx/resolve/main/languages/english/rec.onnx" "https://hf-mirror.com/monkt/paddleocr-onnx/resolve/main/languages/english/rec.onnx")
+    else
+        DET_URLS=("https://hf-mirror.com/ogkalu/comic-text-and-bubble-detector/resolve/main/detector-v4-s_int8.onnx" "https://huggingface.co/ogkalu/comic-text-and-bubble-detector/resolve/main/detector-v4-s_int8.onnx")
+        KO_URLS=("https://hf-mirror.com/monkt/paddleocr-onnx/resolve/main/languages/korean/rec.onnx" "https://huggingface.co/monkt/paddleocr-onnx/resolve/main/languages/korean/rec.onnx")
+        EN_URLS=("https://hf-mirror.com/monkt/paddleocr-onnx/resolve/main/languages/english/rec.onnx" "https://huggingface.co/monkt/paddleocr-onnx/resolve/main/languages/english/rec.onnx")
+    fi
 
-    download_verified \
-        "app/src/main/assets/ocr/ppv5/det.onnx" \
-        "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx/resolve/main/inference.onnx" \
-        "a431985659dc921974177a95adcfbb90fd9e51989a5e04d70d0b75f597b6e61d"
+    mapfile -t PPV5_DET_URLS < <(ordered_urls \
+        "https://modelscope.cn/models/PaddlePaddle/PP-OCRv5_mobile_det_onnx/resolve/master/inference.onnx" \
+        "https://hf-mirror.com/PaddlePaddle/PP-OCRv5_mobile_det_onnx/resolve/main/inference.onnx" \
+        "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx/resolve/main/inference.onnx")
 
-    download_verified \
-        "app/src/main/assets/ocr/ppv5/rec.onnx" \
-        "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx/resolve/main/inference.onnx" \
-        "da72dc72ca4dc220df0dfde68c1dedc31c58d3e76a25871122e5056227d50092"
+    mapfile -t PPV5_REC_URLS < <(ordered_urls \
+        "https://modelscope.cn/models/PaddlePaddle/PP-OCRv5_mobile_rec_onnx/resolve/master/inference.onnx" \
+        "https://hf-mirror.com/PaddlePaddle/PP-OCRv5_mobile_rec_onnx/resolve/main/inference.onnx" \
+        "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx/resolve/main/inference.onnx")
 
-    download_verified \
-        "app/src/main/assets/ocr/ko/rec.onnx" \
-        "https://huggingface.co/monkt/paddleocr-onnx/resolve/main/languages/korean/rec.onnx" \
-        "322f140154c820fcb83c3d24cfe42c9ec70dd1a1834163306a7338136e4f1eaa"
-
-    download_verified \
-        "app/src/main/assets/ocr/en/rec.onnx" \
-        "https://huggingface.co/monkt/paddleocr-onnx/resolve/main/languages/english/rec.onnx" \
-        "4e16deb22c4da6468bdca539b2cd3c8687825538b67109177c47d359ab994cd7"
+    download_verified "app/src/main/assets/ocr/det/detector-v4-s_int8.onnx" "5fe9e4f576e49d4e7e8b0e029d6d3cdc252abd4694113e1cae120e62c931ea79" "${DET_URLS[@]}"
+    download_verified "app/src/main/assets/ocr/ppv5/det.onnx" "a431985659dc921974177a95adcfbb90fd9e51989a5e04d70d0b75f597b6e61d" "${PPV5_DET_URLS[@]}"
+    download_verified "app/src/main/assets/ocr/ppv5/rec.onnx" "da72dc72ca4dc220df0dfde68c1dedc31c58d3e76a25871122e5056227d50092" "${PPV5_REC_URLS[@]}"
+    download_verified "app/src/main/assets/ocr/ko/rec.onnx" "322f140154c820fcb83c3d24cfe42c9ec70dd1a1834163306a7338136e4f1eaa" "${KO_URLS[@]}"
+    download_verified "app/src/main/assets/ocr/en/rec.onnx" "4e16deb22c4da6468bdca539b2cd3c8687825538b67109177c47d359ab994cd7" "${EN_URLS[@]}"
 fi
 
 echo

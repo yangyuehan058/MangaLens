@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "updatedAt": "2026-12-26",
   "models": [
     {
@@ -7,7 +7,7 @@
       "category": "translation_llm",
       "displayName": "腾讯混元 Hy-MT3 1.8B",
       "badge": "主力推荐",
-      "description": "102种语言互译，针对图片OCR容错与游戏/本地化口语深度优化，Apache-2.0 协议。",
+      "description": "102种语言互译，针对图片OCR容错与本地化口语深度优化，Apache-2.0 协议。",
       "engine": "llama_cpp",
       "format": "gguf",
       "quantization": "Q4_K_M",
@@ -27,12 +27,17 @@
           "sha256": "bae6e591103654ff43ef0de7d1492f6e6df1f955505f6bb2cc52e86fc399a942",
           "sources": [
             {
-              "name": "ModelScope (国内加速)",
+              "name": "ModelScope 魔搭 (国内直连)",
               "region": "cn",
               "url": "https://modelscope.cn/models/Tencent-Hunyuan/Hy-MT3-1.8B-GGUF/resolve/master/Hy-MT3-1.8B-Q4_K_M.gguf"
             },
             {
-              "name": "HuggingFace (全球)",
+              "name": "HF-Mirror (国内镜像)",
+              "region": "cn_mirror",
+              "url": "https://hf-mirror.com/tencent/Hy-MT3-1.8B-GGUF/resolve/main/Hy-MT3-1.8B-Q4_K_M.gguf"
+            },
+            {
+              "name": "HuggingFace (官方全球)",
               "region": "global",
               "url": "https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/resolve/main/Hy-MT3-1.8B-Q4_K_M.gguf"
             }
@@ -50,7 +55,7 @@
       "format": "gguf",
       "quantization": "Q4_K_M",
       "fileName": "HY-MT1.5-1.8B-Q4_K_M.gguf",
-      "sizeBytes": 1133080000,
+      "sizeBytes": 1133080512,
       "minRamMB": 4096,
       "recommendedRamMB": 6144,
       "supportedSourceLangs": ["ja", "ko", "en", "zh-Hans", "fr", "es"],
@@ -61,15 +66,21 @@
       "downloadFiles": [
         {
           "fileName": "HY-MT1.5-1.8B-Q4_K_M.gguf",
-          "sizeBytes": 1133080000,
+          "sizeBytes": 1133080512,
+          "sha256": "4383ac0c3c8e476de98ff979c2a3f069f8c4fb385e7860cf2d28da896cc477c7",
           "sources": [
             {
-              "name": "ModelScope (国内加速)",
+              "name": "ModelScope 魔搭 (国内直连)",
               "region": "cn",
               "url": "https://modelscope.cn/models/Tencent-Hunyuan/HY-MT1.5-1.8B-GGUF/resolve/master/HY-MT1.5-1.8B-Q4_K_M.gguf"
             },
             {
-              "name": "HuggingFace (全球)",
+              "name": "HF-Mirror (国内镜像)",
+              "region": "cn_mirror",
+              "url": "https://hf-mirror.com/tencent/HY-MT1.5-1.8B-GGUF/resolve/main/HY-MT1.5-1.8B-Q4_K_M.gguf"
+            },
+            {
+              "name": "HuggingFace (官方全球)",
               "region": "global",
               "url": "https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF/resolve/main/HY-MT1.5-1.8B-Q4_K_M.gguf"
             }
@@ -87,7 +98,7 @@
       "format": "gguf",
       "quantization": "Q4_K_M",
       "fileName": "EXAONE-4.0-1.2B-Q4_K_M.gguf",
-      "sizeBytes": 812437504,
+      "sizeBytes": 812437792,
       "minRamMB": 3072,
       "recommendedRamMB": 4096,
       "supportedSourceLangs": ["ko", "en", "zh-Hans", "ja"],
@@ -98,10 +109,21 @@
       "downloadFiles": [
         {
           "fileName": "EXAONE-4.0-1.2B-Q4_K_M.gguf",
-          "sizeBytes": 812437504,
+          "sizeBytes": 812437792,
+          "sha256": "7b5e753540183ae4d56e6febd9b48cdd944de53386e6faa8f51c8f98cb2b47df",
           "sources": [
             {
-              "name": "HuggingFace (全球)",
+              "name": "ModelScope 魔搭 (国内直连)",
+              "region": "cn",
+              "url": "https://modelscope.cn/models/LGAI-EXAONE/EXAONE-4.0-1.2B-GGUF/resolve/master/EXAONE-4.0-1.2B-Q4_K_M.gguf"
+            },
+            {
+              "name": "HF-Mirror (国内镜像)",
+              "region": "cn_mirror",
+              "url": "https://hf-mirror.com/LGAI-EXAONE/EXAONE-4.0-1.2B-GGUF/resolve/main/EXAONE-4.0-1.2B-Q4_K_M.gguf"
+            },
+            {
+              "name": "HuggingFace (官方全球)",
               "region": "global",
               "url": "https://huggingface.co/LGAI-EXAONE/EXAONE-4.0-1.2B-GGUF/resolve/main/EXAONE-4.0-1.2B-Q4_K_M.gguf"
             }
@@ -119,7 +141,7 @@
       "format": "gguf",
       "quantization": "Q8_0",
       "fileName": "Qwen3-0.6B-Q8_0.gguf",
-      "sizeBytes": 639446000,
+      "sizeBytes": 639446688,
       "minRamMB": 3072,
       "recommendedRamMB": 4096,
       "supportedSourceLangs": ["ja", "ko", "en", "zh-Hans", "fr", "es"],
@@ -130,10 +152,21 @@
       "downloadFiles": [
         {
           "fileName": "Qwen3-0.6B-Q8_0.gguf",
-          "sizeBytes": 639446000,
+          "sizeBytes": 639446688,
+          "sha256": "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031",
           "sources": [
             {
-              "name": "HuggingFace (全球)",
+              "name": "ModelScope 魔搭 (国内直连)",
+              "region": "cn",
+              "url": "https://modelscope.cn/models/Qwen/Qwen3-0.6B-GGUF/resolve/master/Qwen3-0.6B-Q8_0.gguf"
+            },
+            {
+              "name": "HF-Mirror (国内镜像)",
+              "region": "cn_mirror",
+              "url": "https://hf-mirror.com/Qwen/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf"
+            },
+            {
+              "name": "HuggingFace (官方全球)",
               "region": "global",
               "url": "https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf"
             }
@@ -142,16 +175,16 @@
       ]
     },
     {
-      "id": "ocr-ko-ppv5",
+      "id": "ocr-ko-builtin",
       "category": "ocr_pack",
-      "displayName": "韩漫 OCR 增强包 (PP-OCRv5 Korean)",
-      "badge": "韩漫推荐",
-      "description": "韩文谚文专用识别模型 + 字典，配合内置检测器大幅提升韩漫长条识别率。",
+      "displayName": "韩漫 OCR 识别包 (PP-OCRv5 Korean)",
+      "badge": "已内置",
+      "description": "韩文谚文专用识别模型与字典已随 APK 内置，无需额外下载即可离线识别。",
       "engine": "onnx_runtime",
       "format": "onnx",
       "quantization": "FP32",
       "fileName": "rec.onnx",
-      "sizeBytes": 13450000,
+      "sizeBytes": 13448703,
       "minRamMB": 2048,
       "recommendedRamMB": 3072,
       "supportedSourceLangs": ["ko"],
@@ -159,42 +192,19 @@
       "capabilities": ["ocr_ko"],
       "promptAdapterId": "ppocr_v5",
       "license": "Apache-2.0",
-      "downloadFiles": [
-        {
-          "fileName": "rec.onnx",
-          "sizeBytes": 13400000,
-          "sources": [
-            {
-              "name": "HuggingFace",
-              "region": "global",
-              "url": "https://huggingface.co/monkt/paddleocr-onnx/resolve/main/languages/korean/rec.onnx"
-            }
-          ]
-        },
-        {
-          "fileName": "dict.txt",
-          "sizeBytes": 50000,
-          "sources": [
-            {
-              "name": "HuggingFace",
-              "region": "global",
-              "url": "https://huggingface.co/monkt/paddleocr-onnx/resolve/main/languages/korean/dict.txt"
-            }
-          ]
-        }
-      ]
+      "isBuiltin": true
     },
     {
-      "id": "ocr-en-ppv5",
+      "id": "ocr-en-builtin",
       "category": "ocr_pack",
-      "displayName": "英漫 OCR 轻量包 (PP-OCRv5 English)",
-      "badge": "英漫推荐",
-      "description": "英文/数字识别包，体积小、解码快，适合美漫横排对话。",
+      "displayName": "英漫 OCR 识别包 (PP-OCRv5 English)",
+      "badge": "已内置",
+      "description": "英文与数字轻量识别包已随 APK 内置，开箱即用。",
       "engine": "onnx_runtime",
       "format": "onnx",
       "quantization": "FP32",
       "fileName": "rec.onnx",
-      "sizeBytes": 7850000,
+      "sizeBytes": 7832304,
       "minRamMB": 2048,
       "recommendedRamMB": 3072,
       "supportedSourceLangs": ["en"],
@@ -202,42 +212,19 @@
       "capabilities": ["ocr_en"],
       "promptAdapterId": "ppocr_v5",
       "license": "Apache-2.0",
-      "downloadFiles": [
-        {
-          "fileName": "rec.onnx",
-          "sizeBytes": 7830000,
-          "sources": [
-            {
-              "name": "HuggingFace",
-              "region": "global",
-              "url": "https://huggingface.co/monkt/paddleocr-onnx/resolve/main/languages/english/rec.onnx"
-            }
-          ]
-        },
-        {
-          "fileName": "dict.txt",
-          "sizeBytes": 2000,
-          "sources": [
-            {
-              "name": "HuggingFace",
-              "region": "global",
-              "url": "https://huggingface.co/monkt/paddleocr-onnx/resolve/main/languages/english/dict.txt"
-            }
-          ]
-        }
-      ]
+      "isBuiltin": true
     },
     {
       "id": "ocr-latin-ppv5",
       "category": "ocr_pack",
-      "displayName": "法/西语 OCR 扩展包 (Latin)",
+      "displayName": "法/西语 OCR 扩展包 (Latin PP-OCRv5)",
       "badge": "欧洲语系",
-      "description": "支持法语、西班牙语等拉丁字符变音符号识别。",
+      "description": "PaddlePaddle 官方拉丁语系识别模型，强化法语、西班牙语等变音字符识别。",
       "engine": "onnx_runtime",
       "format": "onnx",
       "quantization": "FP32",
-      "fileName": "rec.onnx",
-      "sizeBytes": 7880000,
+      "fileName": "inference.onnx",
+      "sizeBytes": 8048840,
       "minRamMB": 2048,
       "recommendedRamMB": 3072,
       "supportedSourceLangs": ["fr", "es"],
@@ -247,24 +234,46 @@
       "license": "Apache-2.0",
       "downloadFiles": [
         {
-          "fileName": "rec.onnx",
-          "sizeBytes": 7860000,
+          "fileName": "inference.onnx",
+          "sizeBytes": 8042023,
+          "sha256": "7888113072263cb471b93f66dd5e2ad70548dc526fa1ace760d0d973dd121498",
           "sources": [
             {
-              "name": "HuggingFace",
+              "name": "ModelScope 魔搭 (国内直连)",
+              "region": "cn",
+              "url": "https://modelscope.cn/models/PaddlePaddle/latin_PP-OCRv5_mobile_rec_onnx/resolve/master/inference.onnx"
+            },
+            {
+              "name": "HF-Mirror (国内镜像)",
+              "region": "cn_mirror",
+              "url": "https://hf-mirror.com/PaddlePaddle/latin_PP-OCRv5_mobile_rec_onnx/resolve/main/inference.onnx"
+            },
+            {
+              "name": "HuggingFace (官方全球)",
               "region": "global",
-              "url": "https://huggingface.co/monkt/paddleocr-onnx/resolve/main/languages/latin/rec.onnx"
+              "url": "https://huggingface.co/PaddlePaddle/latin_PP-OCRv5_mobile_rec_onnx/resolve/main/inference.onnx"
             }
           ]
         },
         {
-          "fileName": "dict.txt",
-          "sizeBytes": 3000,
+          "fileName": "inference.yml",
+          "sizeBytes": 6817,
+          "sha256": "0bbe984570f597af3638e50bdf2e8276f3ab26a61966096538b3b0d1849f5c84",
           "sources": [
             {
-              "name": "HuggingFace",
+              "name": "ModelScope 魔搭 (国内直连)",
+              "region": "cn",
+              "url": "https://modelscope.cn/models/PaddlePaddle/latin_PP-OCRv5_mobile_rec_onnx/resolve/master/inference.yml"
+            },
+            {
+              "name": "HF-Mirror (国内镜像)",
+              "region": "cn_mirror",
+              "url": "https://hf-mirror.com/PaddlePaddle/latin_PP-OCRv5_mobile_rec_onnx/resolve/main/inference.yml"
+            },
+            {
+              "name": "HuggingFace (官方全球)",
               "region": "global",
-              "url": "https://huggingface.co/monkt/paddleocr-onnx/resolve/main/languages/latin/dict.txt"
+              "url": "https://huggingface.co/PaddlePaddle/latin_PP-OCRv5_mobile_rec_onnx/resolve/main/inference.yml"
             }
           ]
         }
@@ -274,13 +283,13 @@
       "id": "ocr-manga-ja-2025",
       "category": "ocr_pack",
       "displayName": "日漫专精 OCR (manga-ocr-2025 ONNX)",
-      "badge": "日漫精读",
-      "description": "基于视觉编码解码器，强抗日漫竖排、振假名与手写字体（体积较大、识别最准）。",
+      "badge": "即将支持",
+      "description": "视觉编解码器（抗日漫竖排、振假名与手写体）。当前引擎暂未接入 Seq2Seq 解码，下版本开放下载。",
       "engine": "onnx_runtime",
       "format": "onnx_seq2seq",
       "quantization": "FP16/INT8",
       "fileName": "encoder_model.onnx",
-      "sizeBytes": 140600000,
+      "sizeBytes": 140434411,
       "minRamMB": 4096,
       "recommendedRamMB": 6144,
       "supportedSourceLangs": ["ja"],
@@ -288,41 +297,7 @@
       "capabilities": ["ocr_manga_ja", "vertical_furigana"],
       "promptAdapterId": "manga_ocr_v1",
       "license": "Apache-2.0",
-      "downloadFiles": [
-        {
-          "fileName": "encoder_model.onnx",
-          "sizeBytes": 22355000,
-          "sources": [
-            {
-              "name": "HuggingFace",
-              "region": "global",
-              "url": "https://huggingface.co/l0wgear/manga-ocr-2025-onnx/resolve/main/encoder_model.onnx"
-            }
-          ]
-        },
-        {
-          "fileName": "decoder_model.onnx",
-          "sizeBytes": 118050000,
-          "sources": [
-            {
-              "name": "HuggingFace",
-              "region": "global",
-              "url": "https://huggingface.co/l0wgear/manga-ocr-2025-onnx/resolve/main/decoder_model.onnx"
-            }
-          ]
-        },
-        {
-          "fileName": "vocab.txt",
-          "sizeBytes": 21000,
-          "sources": [
-            {
-              "name": "HuggingFace",
-              "region": "global",
-              "url": "https://huggingface.co/l0wgear/manga-ocr-2025-onnx/resolve/main/vocab.txt"
-            }
-          ]
-        }
-      ]
+      "comingSoon": true
     }
   ]
 }
