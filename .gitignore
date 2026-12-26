@@ -1,0 +1,42 @@
+# Gradle / Android build outputs
+.gradle/
+.kotlin/
+build/
+app/build/
+app/.cxx/
+captures/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+
+# Local machine config & signing secrets
+local.properties
+*.jks
+*.keystore
+signing.properties
+.env
+
+# IDE files
+.idea/
+*.iml
+.vscode/
+
+# Upstream llama.cpp (fetched by scripts/setup_deps.*)
+third_party/llama.cpp/
+
+# Local model cache & large binary weights (fetched by scripts/setup_deps.* or in-app Model Hub)
+models_cache/
+*.gguf
+*.gguf.part
+*.onnx
+*.onnx.part
+*.bin
+
+# Profiling / crash logs / OS noise
+*.log
+*.hprof
+.DS_Store
+Thumbs.db
+desktop.ini
