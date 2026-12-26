@@ -20,7 +20,19 @@
   <img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-2A6F4E" />
 </p>
 
+<p align="center">
+  <a href="https://github.com/yangyuehan058/MangaLens/releases/latest"><strong>⬇️ Download APK from Releases (v0.4.0-alpha, 87.7 MB)</strong></a>
+</p>
+
 ---
+
+## Download & Install
+
+Head to **[GitHub Releases](https://github.com/yangyuehan058/MangaLens/releases/tag/v0.4.0-alpha)** and download **`MangaLens-v0.4.0-alpha-arm64-x86_64.apk`** (includes bubble detection and base multilingual/KO/EN OCR; supports `arm64-v8a` phones and `x86_64` emulators, Android 8.0+).
+
+After installing, open the **Models** tab in the app to download a translation LLM matching your device RAM (`Hy-MT3 1.8B` / `EXAONE 4.0 1.2B` / `Qwen3 0.6B`), or import a local `.gguf` file.
+
+> Note: The `v0.4.0-alpha` preview APK is signed with a debug keystore for convenient sideload testing.
 
 ## Features
 

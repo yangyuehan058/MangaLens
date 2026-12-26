@@ -20,7 +20,19 @@
   <img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-2A6F4E" />
 </p>
 
+<p align="center">
+  <a href="https://github.com/yangyuehan058/MangaLens/releases/latest"><strong>⬇️ 前往 Releases 下载 APK 安装包（v0.4.0-alpha，87.7 MB）</strong></a>
+</p>
+
 ---
+
+## 下载与安装
+
+前往 **[GitHub Releases](https://github.com/yangyuehan058/MangaLens/releases/tag/v0.4.0-alpha)** 下载 **`MangaLens-v0.4.0-alpha-arm64-x86_64.apk`**（已内置气泡检测与多语/韩/英基础 OCR，支持 `arm64-v8a` 真机与 `x86_64` 模拟器，Android 8.0+）。
+
+安装后进入应用内 **「模型」** 页即可按手机内存选择并下载翻译小模型（如 `Hy-MT3 1.8B` / `EXAONE 4.0 1.2B` / `Qwen3 0.6B`），或直接导入本地 `.gguf` 权重。
+
+> 注：当前 `v0.4.0-alpha` 预览包使用 debug keystore 签名，仅用于个人侧载体验。
 
 ## 核心特性
 
