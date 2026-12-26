@@ -94,9 +94,22 @@ class ScreenCaptureService : Service() {
                 app.settingsStore.update { it.copy(sourceLang = com.mangalens.app.core.Lang.AUTO, targetLang = com.mangalens.app.core.Lang.ZH_HANS) }
                 overlayManager?.showStatus("自动识别 → 简体中文")
             },
+            onSwitchFreeTextStyle = { fts ->
+                app.settingsStore.update { it.copy(freeTextStyle = fts) }
+                val cur = app.settingsStore.current
+                overlayManager?.updateStyle(cur.comicMode, cur.layoutStyle, cur.translationStyle, fts, cur.dimIdleBall)
+                overlayManager?.showStatus("彩底文字：${fts.displayName}")
+            },
+            onRegionSelectTranslate = { regionRect -> triggerRegionTranslate(regionRect) },
             onRetranslateBubble = { bubble, onDone ->
                 scope.launch {
                     val text = app.pipeline.retranslateSingle(bubble.sourceText, app.settingsStore.current)
+                    onDone(text)
+                }
+            },
+            onPolishBubble = { bubble, draft, onDone ->
+                scope.launch {
+                    val text = app.pipeline.polishSingle(bubble.sourceText, draft, app.settingsStore.current)
                     onDone(text)
                 }
             },
@@ -236,7 +249,7 @@ class ScreenCaptureService : Service() {
             consecutiveScrollDiffs = 0
             overlayManager?.hideTranslationOverlay()
             overlayManager?.setBallVisible(false)
-            delay(180L)
+            delay(90L)
 
             val frame = grabLatestFrame()
             overlayManager?.setBallVisible(true)
@@ -281,6 +294,56 @@ class ScreenCaptureService : Service() {
             captureOverlayBaseline()
             delay(1200L)
             overlayManager?.setBallState(FloatingOverlayManager.BallState.IDLE)
+        }
+    }
+
+    private fun triggerRegionTranslate(screenRect: android.graphics.RectF) {
+        if (translateJob?.isActive == true) {
+            overlayManager?.showStatus("请等待当前翻译完成")
+            return
+        }
+        translateJob = scope.launch {
+            val app = application as MangaLensApp
+            val settings = app.settingsStore.current
+            overlayManager?.setBallVisible(false)
+            delay(80L)
+            val frame = grabLatestFrame()
+            overlayManager?.setBallVisible(true)
+            overlayManager?.setBallState(FloatingOverlayManager.BallState.TRANSLATING)
+            if (frame == null) {
+                overlayManager?.setBallState(FloatingOverlayManager.BallState.IDLE)
+                overlayManager?.showStatus("截屏帧获取失败，请再试一次")
+                return@launch
+            }
+            val fw = frame.width
+            val fh = frame.height
+            val sx = fw.toFloat() / screenW.coerceAtLeast(1)
+            val sy = fh.toFloat() / screenH.coerceAtLeast(1)
+            val bmpRect = android.graphics.RectF(
+                screenRect.left * sx,
+                screenRect.top * sy,
+                screenRect.right * sx,
+                screenRect.bottom * sy
+            )
+            overlayManager?.showStatus("正在补译框选区域…")
+            val nextId = overlayManager?.nextOverlayBubbleId() ?: 99
+            val added = app.pipeline.translateRegion(frame, bmpRect, settings, nextId)
+            frame.recycle()
+
+            if (added != null) {
+                overlayManager?.appendBubble(added, fw, fh, settings.showOriginalBorderHint)
+                overlayShownAtMs = System.currentTimeMillis()
+                overlayManager?.setBallState(FloatingOverlayManager.BallState.DONE)
+                overlayManager?.showStatus("已补译框选内容")
+                delay(360L)
+                captureOverlayBaseline()
+            } else {
+                overlayManager?.setBallState(FloatingOverlayManager.BallState.IDLE)
+                overlayManager?.showStatus("框选区域未识别到文字")
+            }
+            delay(1200L)
+            overlayManager?.setBallState(FloatingOverlayManager.BallState.IDLE)
+            overlayManager?.showStatus(null)
         }
     }
 

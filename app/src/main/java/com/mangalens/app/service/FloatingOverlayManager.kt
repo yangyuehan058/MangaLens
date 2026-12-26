@@ -43,7 +43,10 @@ class FloatingOverlayManager(
     private val onSwitchComicMode: (ComicMode) -> Unit,
     private val onSwitchTranslationStyle: (TranslationStyle) -> Unit,
     private val onSetAutoLang: () -> Unit,
+    private val onSwitchFreeTextStyle: (FreeTextStyle) -> Unit = {},
+    private val onRegionSelectTranslate: (RectF) -> Unit = {},
     private val onRetranslateBubble: (TranslatedBubble, (String) -> Unit) -> Unit,
+    private val onPolishBubble: (TranslatedBubble, String, (String) -> Unit) -> Unit = { _, d, cb -> cb(d) },
     private val onAddGlossary: (String, String) -> Unit,
     private val onOpenMainApp: () -> Unit,
     private val onStopService: () -> Unit
@@ -60,6 +63,7 @@ class FloatingOverlayManager(
     private var statusView: TextView? = null
     private var menuView: View? = null
     private var inspectorView: View? = null
+    private var regionSelectView: View? = null
 
     private var isOverlayVisible = false
     private var hasLastResult = false
@@ -454,14 +458,10 @@ class FloatingOverlayManager(
             }
             addItem("清除当前译文") { clearTranslationOverlay() }
         }
+        addItem("框选补译漏字 / 旁白", primary = true) { showRegionSelector() }
         addDivider()
         addLabel("翻译风格")
-        listOf(
-            TranslationStyle.MANHWA_DRAMA,
-            TranslationStyle.ROMANCE,
-            TranslationStyle.NATURAL,
-            TranslationStyle.ACTION
-        ).forEach { st ->
+        TranslationStyle.entries.forEach { st ->
             addItem(st.displayName, selected = currentTranslationStyle == st) {
                 onSwitchTranslationStyle(st)
             }
@@ -469,6 +469,12 @@ class FloatingOverlayManager(
         addDivider()
         addLabel("语言与版式")
         addItem("自动识别 → 简体中文") { onSetAutoLang() }
+        addItem("彩底：${if (currentFreeTextStyle == FreeTextStyle.OUTLINE_TEXT) "描边无底" else "磨砂底丸"}（点此切换）") {
+            val next = if (currentFreeTextStyle == FreeTextStyle.OUTLINE_TEXT) {
+                FreeTextStyle.FROSTED_PILL
+            } else FreeTextStyle.OUTLINE_TEXT
+            onSwitchFreeTextStyle(next)
+        }
         addItem("韩漫条漫（上→下）", selected = currentComicMode == ComicMode.WEBTOON_KR) { onSwitchComicMode(ComicMode.WEBTOON_KR) }
         addItem("日漫（右上→左下）", selected = currentComicMode == ComicMode.MANGA_JP) { onSwitchComicMode(ComicMode.MANGA_JP) }
         addItem("英漫（左上→右下）", selected = currentComicMode == ComicMode.COMIC_EN) { onSwitchComicMode(ComicMode.COMIC_EN) }
@@ -476,22 +482,26 @@ class FloatingOverlayManager(
         addItem("打开主界面") { onOpenMainApp() }
         addItem("关闭悬浮球") { onStopService() }
 
+        val scroll = android.widget.ScrollView(context).apply {
+            isVerticalScrollBarEnabled = false
+            addView(box)
+        }
         val lp = WindowManager.LayoutParams(
-            dp(248f),
+            dp(256f),
             WindowManager.LayoutParams.WRAP_CONTENT,
             overlayType,
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.CENTER }
 
-        box.setOnTouchListener { _, ev ->
+        scroll.setOnTouchListener { _, ev ->
             if (ev.action == MotionEvent.ACTION_OUTSIDE) {
                 dismissMenu()
                 true
             } else false
         }
-        menuView = box
-        runCatching { wm.addView(box, lp) }
+        menuView = scroll
+        runCatching { wm.addView(scroll, lp) }
     }
 
     private fun dismissMenu() {
@@ -529,10 +539,15 @@ class FloatingOverlayManager(
             setHintTextColor(Color.GRAY)
             textSize = 14f
         }
-        val row = LinearLayout(context).apply {
+        val row1 = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
             setPadding(0, dp(10f), 0, 0)
+        }
+        val row2 = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            setPadding(0, dp(4f), 0, 0)
         }
         val reBtn = Button(context).apply {
             text = "重译"
@@ -541,6 +556,17 @@ class FloatingOverlayManager(
                     editTarget.setText(newText)
                     val cur = overlayView?.bubbles ?: return@onRetranslateBubble
                     overlayView?.bubbles = cur.map { if (it.id == bubble.id) it.copy(translatedText = newText) else it }
+                }
+            }
+        }
+        val polishBtn = Button(context).apply {
+            text = "润色"
+            setOnClickListener {
+                val draft = editTarget.text.toString().trim().ifEmpty { bubble.translatedText }
+                onPolishBubble(bubble, draft) { polished ->
+                    editTarget.setText(polished)
+                    val cur = overlayView?.bubbles ?: return@onPolishBubble
+                    overlayView?.bubbles = cur.map { if (it.id == bubble.id) it.copy(translatedText = polished) else it }
                 }
             }
         }
@@ -554,8 +580,16 @@ class FloatingOverlayManager(
                     if (cur != null) {
                         overlayView?.bubbles = cur.map { if (it.id == bubble.id) it.copy(translatedText = t) else it }
                     }
-                    Toast.makeText(context, "已存入术语表并更新译文", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "已存入当前作品术语表并更新", Toast.LENGTH_SHORT).show()
                 }
+                dismissInspector()
+            }
+        }
+        val hideOneBtn = Button(context).apply {
+            text = "隐藏此框"
+            setOnClickListener {
+                val cur = overlayView?.bubbles ?: emptyList()
+                overlayView?.bubbles = cur.filterNot { it.id == bubble.id }
                 dismissInspector()
             }
         }
@@ -563,14 +597,17 @@ class FloatingOverlayManager(
             text = "关闭"
             setOnClickListener { dismissInspector() }
         }
-        row.addView(reBtn)
-        row.addView(glossBtn)
-        row.addView(closeBtn)
+        row1.addView(reBtn)
+        row1.addView(polishBtn)
+        row1.addView(glossBtn)
+        row2.addView(hideOneBtn)
+        row2.addView(closeBtn)
 
         card.addView(title)
         card.addView(srcTv)
         card.addView(editTarget)
-        card.addView(row)
+        card.addView(row1)
+        card.addView(row2)
 
         val lp = WindowManager.LayoutParams(
             (screenSize().first * 0.88f).toInt(),
@@ -581,6 +618,83 @@ class FloatingOverlayManager(
         ).apply { gravity = Gravity.CENTER }
         inspectorView = card
         runCatching { wm.addView(card, lp) }
+    }
+
+    fun appendBubble(bubble: TranslatedBubble, srcW: Int, srcH: Int, showBorderHint: Boolean) {
+        handler.post {
+            val isNewOverlay = overlayView == null
+            val view = overlayView ?: BubbleOverlayView(
+                context,
+                onBubbleLongPress = { showInspector(it) },
+                onEmptyDoubleTap = { hideTranslationOverlay() }
+            ).also {
+                val lp = WindowManager.LayoutParams(
+                    WindowManager.LayoutParams.MATCH_PARENT,
+                    WindowManager.LayoutParams.MATCH_PARENT,
+                    overlayType,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                    PixelFormat.TRANSLUCENT
+                ).apply {
+                    gravity = Gravity.TOP or Gravity.START
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    }
+                }
+                runCatching { wm.addView(it, lp) }
+                overlayView = it
+            }
+            if (isNewOverlay) {
+                ballView?.let { b ->
+                    ballParams?.let { p -> runCatching { wm.removeView(b); wm.addView(b, p) } }
+                }
+            }
+            view.sourceBitmapWidth = srcW
+            view.sourceBitmapHeight = srcH
+            view.layoutStyle = currentLayoutStyle
+            view.freeTextStyle = currentFreeTextStyle
+            view.showBorderHint = showBorderHint
+            view.bubbles = view.bubbles + bubble
+            view.visibility = View.VISIBLE
+            hasLastResult = true
+            isOverlayVisible = true
+        }
+    }
+
+    fun nextOverlayBubbleId(): Int = (overlayView?.bubbles?.maxOfOrNull { it.id } ?: 0) + 1
+
+    private fun showRegionSelector() {
+        dismissRegionSelector()
+        val view = RegionSelectView(
+            context,
+            onRegionSelected = { rect ->
+                dismissRegionSelector()
+                onRegionSelectTranslate(rect)
+            },
+            onCancel = { dismissRegionSelector() }
+        )
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            overlayType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            }
+        }
+        regionSelectView = view
+        runCatching { wm.addView(view, lp) }
+    }
+
+    private fun dismissRegionSelector() {
+        regionSelectView?.let { runCatching { wm.removeView(it) } }
+        regionSelectView = null
     }
 
     private fun dismissInspector() {
@@ -594,6 +708,7 @@ class FloatingOverlayManager(
         handler.removeCallbacksAndMessages(null)
         dismissMenu()
         dismissInspector()
+        dismissRegionSelector()
         clearTranslationOverlay()
         showStatus(null)
         ballView?.let { runCatching { wm.removeView(it) } }

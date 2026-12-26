@@ -15,24 +15,24 @@
 
 <p align="center">
   <img alt="Platform" src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-26446E" />
-  <img alt="Version" src="https://img.shields.io/badge/version-v0.4.2--alpha-D96B43" />
+  <img alt="Version" src="https://img.shields.io/badge/version-v0.5.0--alpha-D96B43" />
   <img alt="Runtime" src="https://img.shields.io/badge/runtime-llama.cpp%20%2B%20ONNX%20Runtime-385A8A" />
   <img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-2A6F4E" />
 </p>
 
 <p align="center">
-  <a href="https://github.com/yangyuehan058/MangaLens/releases/latest"><strong>⬇️ Download APK from Releases (v0.4.2-alpha, 74.1 MB · arm64)</strong></a>
+  <a href="https://github.com/yangyuehan058/MangaLens/releases/latest"><strong>⬇️ Download APK from Releases (v0.5.0-alpha, 74.1 MB · arm64)</strong></a>
 </p>
 
 ---
 
 ## Download & Install
 
-Head to **[GitHub Releases](https://github.com/yangyuehan058/MangaLens/releases/tag/v0.4.2-alpha)** and download **`MangaLens-v0.4.2-alpha-arm64.apk`** (includes bubble detection and base multilingual/KO/EN OCR; lean `arm64-v8a` build for Android 8.0+; use a `debug` build if running on an `x86_64` emulator).
+Head to **[GitHub Releases](https://github.com/yangyuehan058/MangaLens/releases/tag/v0.5.0-alpha)** and download **`MangaLens-v0.5.0-alpha-arm64.apk`** (includes bubble detection and base multilingual/KO/EN OCR; lean `arm64-v8a` build for Android 8.0+; use a `debug` build or `v0.4.1-alpha` if running on an `x86_64` emulator).
 
-After installing, open the **Models** tab in the app to download a translation LLM matching your device RAM (`Hy-MT3 1.8B` / `EXAONE 4.0 1.2B` / `Qwen3 0.6B`), or import a local `.gguf` file.
+After installing, open the **Models** tab in the app to download a translation LLM matching your device RAM (`Hy-MT3 1.8B Q4_K_M / Q8_0`, `EXAONE 4.0 1.2B`, `Qwen3 0.6B`), or import a local `.gguf` file.
 
-> Note: The `v0.4.2-alpha` preview APK is signed with a debug keystore for convenient sideload testing.
+> Note: The `v0.5.0-alpha` preview APK is signed with a debug keystore for convenient sideload testing.
 
 ## Features
 
@@ -42,9 +42,12 @@ After installing, open the **Models** tab in the app to download a translation L
   - **Single-tap**: Toggles original/translated comparison or opens quick actions; **long-press** any bubble to inspect OCR text, retranslate a single line, or add terms to your glossary.
   - Dense pages render progressively in chunks, with a post-overlay baseline recapture and a `3.2s` grace period to prevent flickering/premature dismissal.
 - **Comic-Aware Reading Order**: Automatically clusters and sorts bubbles for Korean webtoons (top → bottom), Japanese manga (right → left), and Western comics (left → right).
-- **Style Control & Cross-Page Context**:
-  - Supports `Hy-MT3` style-control prompting with 6 presets (Natural, Manhwa Drama, Romance, Action, Humor, Fantasy), custom tone notes, and adjustable sampling temperature (`0.0` / `0.22` / `0.42`).
-  - Keeps a rolling 4-pair bilingual cross-page context memory (`source ⇒ target`) alongside a configurable glossary.
+- **Fluency & Per-Series Profiles (`v0.5.0-alpha`)**:
+  - **Cross-bubble sentence merging**: Detects adjacent split dialogue bubbles (ellipsis/connective endings), translates them as one coherent sentence, and splits the output cleanly back at punctuation ratios.
+  - **Isolated series profiles**: Each manga/webtoon stores its own reading order, style, role/honorific tone note, glossary, and rolling 8-pair cross-page context memory.
+  - **Two-pass polish & drag-to-select region OCR**: Optional global colloquial polish pass plus one-tap per-bubble polish; quick menu includes region-select retranslation, per-bubble hide, all 6 styles, and outline/frosted toggle.
+- **Style Control**:
+  - Supports `Hy-MT3` style-control prompting with 6 presets (Natural, Manhwa Drama, Romance, Action, Humor, Fantasy) and adjustable sampling temperature (`0.0` / `0.22` / `0.42`).
 - **Open Model Hub & Switchable Mirrors (CN-Friendly)**:
   - Automatically profiles device RAM, free storage, and CPU ABI (`arm64-v8a` / `x86_64`) to badge each model accordingly.
   - **Every downloadable model** (`Hy-MT3 1.8B`, `HY-MT1.5 1.8B`, `EXAONE 4.0 1.2B`, `Qwen3 0.6B`, and Latin `PP-OCRv5`) provides 3 verified routes: **ModelScope (CN Direct) / HF-Mirror / HuggingFace Official**, with an in-app route switcher, latency probe, resumable downloads, and full SHA-256 verification.
@@ -77,6 +80,7 @@ After installing, open the **Models** tab in the app to download a translation L
 
 | Device Tier | Model | Quant / Size | Sources (Switchable) | Notes |
 | :--- | :--- | :---: | :--- | :--- |
+| 8–12 GB+ (High Quality) | `tencent/Hy-MT3-1.8B-GGUF` | `Q8_0` · 1.78 GB | ModelScope / HF-Mirror / HuggingFace | 8-bit quantization for richer nuance and dialogue flow |
 | 6–8 GB+ (Primary) | `tencent/Hy-MT3-1.8B-GGUF` | `Q4_K_M` · 1.26 GB | ModelScope / HF-Mirror / HuggingFace | 102 languages, OCR typo tolerance & colloquial style control |
 | 6 GB+ (Lighter alt) | `tencent/HY-MT1.5-1.8B-GGUF` | `Q4_K_M` · 1.06 GB | ModelScope / HF-Mirror / HuggingFace | ~200 MB smaller than Hy-MT3 |
 | 4–6 GB (Korean focus) | `LGAI-EXAONE/EXAONE-4.0-1.2B-GGUF` | `Q4_K_M` · 775 MB | ModelScope / HF-Mirror / HuggingFace | Lightweight Korean-first model for natural honorifics |
@@ -160,7 +164,7 @@ MangaLens/
 
 ## Status & Known Limitations
 
-- Current version: `v0.4.2-alpha` (`minSdk 26`, lean `arm64-v8a` release APK), verified on Android 15 emulator and sideloaded physical device testing.
+- Current version: `v0.5.0-alpha` (`minSdk 26`, lean `arm64-v8a` release APK), verified on Android 15 emulator and sideloaded physical device testing.
 - Reader apps protected with `FLAG_SECURE` block screen capture at the OS level.
 - MangaLens is a purely local translation utility and includes no cloud backend or copyrighted comic content.
 

@@ -240,11 +240,26 @@ class MainActivity : ComponentActivity() {
                                         else -> SettingsScreen(
                                             settings = settings,
                                             onUpdate = { app.settingsStore.update(it) },
+                                            onSwitchSeries = { id ->
+                                                app.settingsStore.switchSeriesProfile(id)
+                                                Toast.makeText(this@MainActivity, "已切换作品预设", Toast.LENGTH_SHORT).show()
+                                            },
+                                            onCreateSeries = { name ->
+                                                val created = app.settingsStore.createSeriesProfile(name)
+                                                if (created != null) {
+                                                    Toast.makeText(this@MainActivity, "已新建「${created.name}」", Toast.LENGTH_SHORT).show()
+                                                }
+                                            },
+                                            onDeleteActiveSeries = {
+                                                app.pipeline.clearContextMemory(settings.activeSeriesId)
+                                                app.settingsStore.deleteActiveSeriesProfile()
+                                                Toast.makeText(this@MainActivity, "已删除当前作品预设", Toast.LENGTH_SHORT).show()
+                                            },
                                             onAddGlossary = { s, t -> app.settingsStore.addGlossary(s, t) },
                                             onRemoveGlossary = { s -> app.settingsStore.removeGlossary(s) },
                                             onClearContext = {
-                                                app.pipeline.clearContextMemory()
-                                                Toast.makeText(this@MainActivity, "已清空跨页语境记忆", Toast.LENGTH_SHORT).show()
+                                                app.pipeline.clearContextMemory(settings.activeSeriesId)
+                                                Toast.makeText(this@MainActivity, "已清空当前作品的语境记忆", Toast.LENGTH_SHORT).show()
                                             },
                                             onReplayOnboarding = { app.settingsStore.setOnboardingCompleted(false) }
                                         )

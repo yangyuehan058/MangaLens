@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "updatedAt": "2026-12-26",
   "models": [
     {
@@ -40,6 +40,49 @@
               "name": "HuggingFace (官方全球)",
               "region": "global",
               "url": "https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/resolve/main/Hy-MT3-1.8B-Q4_K_M.gguf"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tx-hymt3-1.8b-q8",
+      "category": "translation_llm",
+      "displayName": "腾讯混元 Hy-MT3 1.8B (Q8_0 精译)",
+      "badge": "旗舰高精",
+      "description": "高精度 8-bit 量化版本，语义细节与对白流畅度优于 Q4_K_M，适合 8–12GB+ 内存机型。",
+      "engine": "llama_cpp",
+      "format": "gguf",
+      "quantization": "Q8_0",
+      "fileName": "Hy-MT3-1.8B-Q8_0.gguf",
+      "sizeBytes": 1908528448,
+      "minRamMB": 6144,
+      "recommendedRamMB": 8192,
+      "supportedSourceLangs": ["ja", "ko", "en", "zh-Hans", "fr", "es"],
+      "supportedTargetLangs": ["zh-Hans", "zh-Hant", "en", "ja", "ko", "fr", "es"],
+      "capabilities": ["batch_numbering", "glossary", "context_window"],
+      "promptAdapterId": "hymt3_v1",
+      "license": "Apache-2.0",
+      "downloadFiles": [
+        {
+          "fileName": "Hy-MT3-1.8B-Q8_0.gguf",
+          "sizeBytes": 1908528448,
+          "sha256": "03e246991a57d31fe01ac203331e032eabd327ffd0098e570411b811f6119af8",
+          "sources": [
+            {
+              "name": "ModelScope 魔搭 (国内直连)",
+              "region": "cn",
+              "url": "https://modelscope.cn/models/Tencent-Hunyuan/Hy-MT3-1.8B-GGUF/resolve/master/Hy-MT3-1.8B-Q8_0.gguf"
+            },
+            {
+              "name": "HF-Mirror (国内镜像)",
+              "region": "cn_mirror",
+              "url": "https://hf-mirror.com/tencent/Hy-MT3-1.8B-GGUF/resolve/main/Hy-MT3-1.8B-Q8_0.gguf"
+            },
+            {
+              "name": "HuggingFace (官方全球)",
+              "region": "global",
+              "url": "https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/resolve/main/Hy-MT3-1.8B-Q8_0.gguf"
             }
           ]
         }

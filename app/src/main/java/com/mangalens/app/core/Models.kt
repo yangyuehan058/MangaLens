@@ -216,6 +216,16 @@ data class GlossaryEntry(
 )
 
 @Serializable
+data class SeriesProfile(
+    val id: String,
+    val name: String,
+    val comicMode: ComicMode = ComicMode.WEBTOON_KR,
+    val translationStyle: TranslationStyle = TranslationStyle.MANHWA_DRAMA,
+    val roleToneNote: String = "",
+    val glossary: List<GlossaryEntry> = emptyList()
+)
+
+@Serializable
 data class DownloadSource(
     val name: String,
     val region: String,

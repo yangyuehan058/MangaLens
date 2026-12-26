@@ -18,6 +18,8 @@ data class AppSettings(
     val layoutStyle: LayoutStyle = LayoutStyle.AUTO,
     val freeTextStyle: FreeTextStyle = FreeTextStyle.FROSTED_PILL,
     val translateFreeText: Boolean = true,
+    val mergeSplitBubbles: Boolean = true,
+    val enablePolishPass: Boolean = false,
     val autoClearOnScroll: Boolean = true,
     val autoTranslateOnScroll: Boolean = false,
     val dimIdleBall: Boolean = true,
@@ -27,8 +29,19 @@ data class AppSettings(
     val downloadRoute: DownloadRoute = DownloadRoute.AUTO,
     val llmThreads: Int = 4,
     val onboardingCompleted: Boolean = false,
-    val glossary: List<GlossaryEntry> = emptyList()
-)
+    val glossary: List<GlossaryEntry> = emptyList(),
+    val activeSeriesId: String = DEFAULT_SERIES_ID,
+    val seriesProfiles: List<SeriesProfile> = listOf(SeriesProfile(DEFAULT_SERIES_ID, "默认预设"))
+) {
+    val activeSeriesProfile: SeriesProfile
+        get() = seriesProfiles.firstOrNull { it.id == activeSeriesId }
+            ?: seriesProfiles.firstOrNull()
+            ?: SeriesProfile(DEFAULT_SERIES_ID, "默认预设")
+
+    companion object {
+        const val DEFAULT_SERIES_ID = "default"
+    }
+}
 
 class SettingsStore(context: Context) {
     private val prefs = context.getSharedPreferences("mangalens_settings", Context.MODE_PRIVATE)
@@ -59,8 +72,36 @@ class SettingsStore(context: Context) {
             ?.let { runCatching { FreeTextStyle.valueOf(it) }.getOrNull() }
             ?: FreeTextStyle.FROSTED_PILL
         val glossaryRaw = prefs.getString("glossary_json", "[]") ?: "[]"
-        val glossary = runCatching { json.decodeFromString<List<GlossaryEntry>>(glossaryRaw) }
+        val legacyGlossary = runCatching { json.decodeFromString<List<GlossaryEntry>>(glossaryRaw) }
             .getOrDefault(emptyList())
+        val legacyNote = prefs.getString("custom_style_note", "") ?: ""
+
+        val profilesRaw = prefs.getString("series_profiles_json", null)
+        val loadedProfiles = if (!profilesRaw.isNullOrBlank()) {
+            runCatching { json.decodeFromString<List<SeriesProfile>>(profilesRaw) }
+                .getOrDefault(emptyList())
+        } else emptyList()
+
+        val profiles = if (loadedProfiles.isNotEmpty()) {
+            loadedProfiles
+        } else {
+            // Auto-migrate existing global settings into the default series profile
+            listOf(
+                SeriesProfile(
+                    id = AppSettings.DEFAULT_SERIES_ID,
+                    name = "默认预设",
+                    comicMode = mode,
+                    translationStyle = style,
+                    roleToneNote = legacyNote,
+                    glossary = legacyGlossary
+                )
+            )
+        }
+
+        val activeSeriesId = prefs.getString("active_series_id", AppSettings.DEFAULT_SERIES_ID)
+            ?.takeIf { id -> profiles.any { it.id == id } }
+            ?: profiles.first().id
+        val activeProfile = profiles.first { it.id == activeSeriesId }
 
         val downloadRoute = prefs.getString("download_route", DownloadRoute.AUTO.name)
             ?.let { runCatching { DownloadRoute.valueOf(it) }.getOrNull() }
@@ -71,15 +112,17 @@ class SettingsStore(context: Context) {
 
         return AppSettings(
             themeMode = themeMode,
-            comicMode = mode,
+            comicMode = activeProfile.comicMode,
             sourceLang = src,
             targetLang = tgt,
-            translationStyle = style,
-            customStyleNote = prefs.getString("custom_style_note", "") ?: "",
+            translationStyle = activeProfile.translationStyle,
+            customStyleNote = activeProfile.roleToneNote,
             temperature = prefs.getFloat("llm_temp", 0.22f).coerceIn(0f, 0.7f),
             layoutStyle = layout,
             freeTextStyle = freeTextStyle,
             translateFreeText = prefs.getBoolean("translate_free_text", true),
+            mergeSplitBubbles = prefs.getBoolean("merge_split_bubbles", true),
+            enablePolishPass = prefs.getBoolean("enable_polish_pass", false),
             autoClearOnScroll = prefs.getBoolean("auto_clear_on_scroll", true),
             autoTranslateOnScroll = prefs.getBoolean("auto_translate_on_scroll", false),
             dimIdleBall = prefs.getBoolean("dim_idle_ball", true),
@@ -89,12 +132,30 @@ class SettingsStore(context: Context) {
             downloadRoute = downloadRoute,
             llmThreads = prefs.getInt("llm_threads", defaultThreads),
             onboardingCompleted = prefs.getBoolean("onboarding_completed", false),
-            glossary = glossary
+            glossary = activeProfile.glossary,
+            activeSeriesId = activeSeriesId,
+            seriesProfiles = profiles
         )
     }
 
     fun update(transform: (AppSettings) -> AppSettings) {
-        val next = transform(_state.value)
+        val rawNext = transform(_state.value)
+        // Keep active SeriesProfile mirrored with comicMode / translationStyle / customStyleNote / glossary
+        val syncedProfiles = rawNext.seriesProfiles.map { p ->
+            if (p.id == rawNext.activeSeriesId) {
+                p.copy(
+                    comicMode = rawNext.comicMode,
+                    translationStyle = rawNext.translationStyle,
+                    roleToneNote = rawNext.customStyleNote,
+                    glossary = rawNext.glossary
+                )
+            } else p
+        }
+        val next = rawNext.copy(seriesProfiles = syncedProfiles)
+        persist(next)
+    }
+
+    private fun persist(next: AppSettings) {
         _state.value = next
         prefs.edit()
             .putString("theme_mode", next.themeMode.name)
@@ -107,6 +168,8 @@ class SettingsStore(context: Context) {
             .putString("layout_style", next.layoutStyle.name)
             .putString("free_text_style", next.freeTextStyle.name)
             .putBoolean("translate_free_text", next.translateFreeText)
+            .putBoolean("merge_split_bubbles", next.mergeSplitBubbles)
+            .putBoolean("enable_polish_pass", next.enablePolishPass)
             .putBoolean("auto_clear_on_scroll", next.autoClearOnScroll)
             .putBoolean("auto_translate_on_scroll", next.autoTranslateOnScroll)
             .putBoolean("dim_idle_ball", next.dimIdleBall)
@@ -117,12 +180,69 @@ class SettingsStore(context: Context) {
             .putInt("llm_threads", next.llmThreads)
             .putBoolean("onboarding_completed", next.onboardingCompleted)
             .putString("glossary_json", json.encodeToString(next.glossary))
+            .putString("active_series_id", next.activeSeriesId)
+            .putString("series_profiles_json", json.encodeToString(next.seriesProfiles))
             .apply()
+    }
+
+    fun switchSeriesProfile(profileId: String) {
+        val cur = _state.value
+        val target = cur.seriesProfiles.firstOrNull { it.id == profileId } ?: return
+        val nextSrc = if (cur.sourceLang == Lang.AUTO) Lang.AUTO else target.comicMode.defaultSourceLang
+        persist(
+            cur.copy(
+                activeSeriesId = target.id,
+                comicMode = target.comicMode,
+                translationStyle = target.translationStyle,
+                customStyleNote = target.roleToneNote,
+                glossary = target.glossary,
+                sourceLang = nextSrc
+            )
+        )
+    }
+
+    fun createSeriesProfile(name: String): SeriesProfile? {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return null
+        val cur = _state.value
+        val profile = SeriesProfile(
+            id = "series-${System.currentTimeMillis()}",
+            name = trimmed.take(24),
+            comicMode = cur.comicMode,
+            translationStyle = cur.translationStyle,
+            roleToneNote = "",
+            glossary = emptyList()
+        )
+        persist(
+            cur.copy(
+                activeSeriesId = profile.id,
+                seriesProfiles = cur.seriesProfiles + profile,
+                customStyleNote = "",
+                glossary = emptyList()
+            )
+        )
+        return profile
+    }
+
+    fun deleteActiveSeriesProfile() {
+        val cur = _state.value
+        if (cur.seriesProfiles.size <= 1) return
+        val remaining = cur.seriesProfiles.filterNot { it.id == cur.activeSeriesId }
+        val fallback = remaining.first()
+        persist(
+            cur.copy(
+                seriesProfiles = remaining,
+                activeSeriesId = fallback.id,
+                comicMode = fallback.comicMode,
+                translationStyle = fallback.translationStyle,
+                customStyleNote = fallback.roleToneNote,
+                glossary = fallback.glossary
+            )
+        )
     }
 
     fun switchComicMode(mode: ComicMode) {
         update { cur ->
-            // Preserve AUTO mode if user relies on automatic language detection
             val nextSrc = if (cur.sourceLang == Lang.AUTO) Lang.AUTO else mode.defaultSourceLang
             cur.copy(comicMode = mode, sourceLang = nextSrc)
         }

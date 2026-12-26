@@ -48,7 +48,8 @@ object PromptAdapters {
         targetLang: Lang,
         style: TranslationStyle,
         customStyleNote: String,
-        glossary: List<GlossaryEntry>
+        glossary: List<GlossaryEntry>,
+        previousContext: List<ContextPair> = emptyList()
     ): PromptPayload {
         val isZhTarget = targetLang == Lang.ZH_HANS || targetLang == Lang.ZH_HANT
         val extraNote = customStyleNote.trim()
@@ -58,6 +59,10 @@ object PromptAdapters {
                 if (glossary.isNotEmpty()) {
                     appendLine("参考下面的翻译：")
                     glossary.take(12).forEach { appendLine("${it.source} 翻译成 ${it.target}") }
+                }
+                if (previousContext.isNotEmpty()) {
+                    appendLine("前文对照（仅作语气与称谓参考）：")
+                    previousContext.takeLast(4).forEach { appendLine("${it.source} => ${it.target}") }
                 }
                 append("请将以下文本翻译为${targetLang.chineseName}。注意翻译的风格要严格符合【$styleDesc】，只输出结果，不要额外解释：\n")
                 append(text)
@@ -69,9 +74,68 @@ object PromptAdapters {
                     appendLine("Reference the following translations:")
                     glossary.take(12).forEach { appendLine("${it.source} translates to ${it.target}") }
                 }
+                if (previousContext.isNotEmpty()) {
+                    appendLine("Previous dialogue (tone reference only):")
+                    previousContext.takeLast(4).forEach { appendLine("${it.source} => ${it.target}") }
+                }
                 append("Please translate the following text into ${targetLang.englishName}. Note that the translation style must strictly conform to [$styleDesc]. Only output the translated result:\n")
                 append(text)
             }
+        }
+        return wrapByAdapter(adapterId, user)
+    }
+
+    /**
+     * Lightweight second-pass colloquial polishing prompt to strip translationese
+     * (excessive "的/地/我的/你的", stiff passive phrasing, awkward clause order)
+     * while preserving exact original meaning, honorifics, and [id] structure.
+     */
+    fun buildPolishBatchPrompt(
+        adapterId: String,
+        pairs: List<Pair<Int, Pair<String, String>>>,
+        targetLang: Lang,
+        style: TranslationStyle,
+        customStyleNote: String
+    ): PromptPayload {
+        val isZhTarget = targetLang == Lang.ZH_HANS || targetLang == Lang.ZH_HANT
+        val extraNote = customStyleNote.trim()
+        val lines = pairs.joinToString("\n") { (id, st) ->
+            "[$id] 原文: ${st.first} || 初译: ${st.second}"
+        }
+        val user = if (isZhTarget) {
+            val styleDesc = if (extraNote.isNotEmpty()) "${style.hyStyleDirective}；补充：$extraNote" else style.hyStyleDirective
+            buildString {
+                appendLine("请作为漫画汉化校对，在不改变原意、不弱化情绪的前提下，将下面每条「初译」润色成更地道流畅的${targetLang.chineseName}对白（去掉多余的“的/地/我的/你的”、理顺语序、保留称谓敬语与停顿，符合【$styleDesc】）。")
+                appendLine("严格按每行 [编号] 润色后译文 输出，不要输出“原文/初译”字样或解释：")
+                append(lines)
+            }
+        } else {
+            val styleDesc = if (extraNote.isNotEmpty()) "${style.hyStyleDirectiveEn}; $extraNote" else style.hyStyleDirectiveEn
+            buildString {
+                appendLine("Act as a comic lettering editor. Polish each draft translation into smoother, more natural ${targetLang.englishName} dialogue matching [$styleDesc] without altering meaning or softening tone.")
+                appendLine("Output strictly one line per entry as `[id] polished text`:")
+                append(lines)
+            }
+        }
+        return wrapByAdapter(adapterId, user)
+    }
+
+    fun buildPolishSinglePrompt(
+        adapterId: String,
+        sourceText: String,
+        draftTranslation: String,
+        targetLang: Lang,
+        style: TranslationStyle,
+        customStyleNote: String
+    ): PromptPayload {
+        val isZhTarget = targetLang == Lang.ZH_HANS || targetLang == Lang.ZH_HANT
+        val extraNote = customStyleNote.trim()
+        val user = if (isZhTarget) {
+            val styleDesc = if (extraNote.isNotEmpty()) "${style.hyStyleDirective}；补充：$extraNote" else style.hyStyleDirective
+            "请作为漫画汉化校对，在不改变原意、不弱化情绪的前提下润色下面这句初译，去掉生硬翻译腔（多余的“的/地/我的/你的”等），使其符合【$styleDesc】。只输出润色后的台词：\n原文：$sourceText\n初译：$draftTranslation"
+        } else {
+            val styleDesc = if (extraNote.isNotEmpty()) "${style.hyStyleDirectiveEn}; $extraNote" else style.hyStyleDirectiveEn
+            "Polish this comic draft translation into more natural ${targetLang.englishName} dialogue matching [$styleDesc], keeping exact meaning. Output only the polished line:\nSource: $sourceText\nDraft: $draftTranslation"
         }
         return wrapByAdapter(adapterId, user)
     }
@@ -104,7 +168,7 @@ object PromptAdapters {
                 }
                 if (previousContext.isNotEmpty()) {
                     appendLine("前文对照（仅作语境参考，勿重复输出）：")
-                    previousContext.takeLast(4).forEach { appendLine("${it.source} => ${it.target}") }
+                    previousContext.takeLast(6).forEach { appendLine("${it.source} => ${it.target}") }
                 }
                 appendLine("请将以下${srcZh}漫画对白逐条翻译为${targetLang.chineseName}。注意翻译的风格要严格符合【$styleDesc】，上下句语气连贯自然，严格保留每行开头的[编号]格式，不要额外解释：")
                 append(numberedLines)
@@ -118,7 +182,7 @@ object PromptAdapters {
                 }
                 if (previousContext.isNotEmpty()) {
                     appendLine("Previous dialogue (context only, do not output):")
-                    previousContext.takeLast(4).forEach { appendLine("${it.source} => ${it.target}") }
+                    previousContext.takeLast(6).forEach { appendLine("${it.source} => ${it.target}") }
                 }
                 appendLine("Please translate the following ${srcEn}comic dialogue into ${targetLang.englishName}. Note that the translation style must strictly conform to [$styleDesc] with cohesive dialogue flow. Keep each [id] prefix, output only translations:")
                 append(numberedLines)

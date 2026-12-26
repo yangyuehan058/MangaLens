@@ -15,24 +15,24 @@
 
 <p align="center">
   <img alt="Platform" src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-26446E" />
-  <img alt="Version" src="https://img.shields.io/badge/version-v0.4.2--alpha-D96B43" />
+  <img alt="Version" src="https://img.shields.io/badge/version-v0.5.0--alpha-D96B43" />
   <img alt="Runtime" src="https://img.shields.io/badge/runtime-llama.cpp%20%2B%20ONNX%20Runtime-385A8A" />
   <img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-2A6F4E" />
 </p>
 
 <p align="center">
-  <a href="https://github.com/yangyuehan058/MangaLens/releases/latest"><strong>⬇️ 前往 Releases 下载 APK 安装包（v0.4.2-alpha，74.1 MB · 纯 arm64）</strong></a>
+  <a href="https://github.com/yangyuehan058/MangaLens/releases/latest"><strong>⬇️ 前往 Releases 下载 APK 安装包（v0.5.0-alpha，74.1 MB · 纯 arm64）</strong></a>
 </p>
 
 ---
 
 ## 下载与安装
 
-前往 **[GitHub Releases](https://github.com/yangyuehan058/MangaLens/releases/tag/v0.4.2-alpha)** 下载 **`MangaLens-v0.4.2-alpha-arm64.apk`**（已内置气泡检测与多语/韩/英基础 OCR，纯 `arm64-v8a` 瘦身包，Android 8.0+；如需在 `x86_64` 模拟器运行请使用 `debug` 构建或旧版通用包）。
+前往 **[GitHub Releases](https://github.com/yangyuehan058/MangaLens/releases/tag/v0.5.0-alpha)** 下载 **`MangaLens-v0.5.0-alpha-arm64.apk`**（已内置气泡检测与多语/韩/英基础 OCR，纯 `arm64-v8a` 瘦身包，Android 8.0+；如需在 `x86_64` 模拟器运行请使用 `debug` 构建或 `v0.4.1-alpha` 通用包）。
 
-安装后进入应用内 **「模型」** 页即可按手机内存选择并下载翻译小模型（如 `Hy-MT3 1.8B` / `EXAONE 4.0 1.2B` / `Qwen3 0.6B`），或直接导入本地 `.gguf` 权重。
+安装后进入应用内 **「模型」** 页即可按手机内存选择并下载翻译小模型（如 `Hy-MT3 1.8B Q4_K_M / Q8_0`、`EXAONE 4.0 1.2B`、`Qwen3 0.6B`），或直接导入本地 `.gguf` 权重。
 
-> 注：当前 `v0.4.2-alpha` 预览包使用 debug keystore 签名，仅用于个人侧载体验。
+> 注：当前 `v0.5.0-alpha` 预览包使用 debug keystore 签名，仅用于个人侧载体验。
 
 ## 核心特性
 
@@ -42,9 +42,12 @@
   - 单击切换原图/译文对比或展开快捷菜单；长按气泡查看 OCR 原文、单句重译并加入连载术语表。
   - 长页自动分批先显，并内置重采基准 + `3.2s` 阅读保护期，避免译文闪一下就消失。
 - **按漫画阅读序自动排序**：韩漫条漫（上→下）、日漫页漫（右上→左下）、英漫/美漫（左上→右下）。
-- **文风控制与跨页上下文记忆**：
-  - 适配腾讯混元 `Hy-MT3` 官方【风格控制】模板，内置 6 种预设（日常口语、韩漫张力、恋爱细腻、热血战斗、搞笑吐槽、奇幻古风），并支持自定义口吻说明与采样温度调节（`0.0` / `0.22` / `0.42`）。
-  - 维护最近 4 组「原文 ⇒ 译文」双语跨页上下文记忆，以及可清空/编辑的术语表。
+- **翻译流畅度与作品预设（`v0.5.0-alpha`）**：
+  - **跨气泡合句翻译**：自动识别相邻未完结半句（省略号/连词结尾），合并送入模型译完再按标点比例回填，语义连贯度显著提升。
+  - **按作品隔离的角色卡与语境**：每部漫画独立保存阅读序、文风、角色关系/口吻锚点、术语表与最近 8 句跨页记忆，切书不串台。
+  - **双步口语润色 & 框选补译**：可选整页润色 pass（去翻译腔）与气泡长按单句润色；悬浮球菜单支持拖动 **框选补译** 漏字/旁白、单框隐藏、全部 6 种文风与彩底描边切换。
+- **文风控制与上下文记忆**：
+  - 适配腾讯混元 `Hy-MT3` 官方【风格控制】模板，内置 6 种预设（日常口语、韩漫张力、恋爱细腻、热血战斗、搞笑吐槽、奇幻古风），并支持采样温度调节（`0.0` / `0.22` / `0.42`）。
 - **开放模型中心 & 多线路国内直连**：
   - 启动自动检测设备内存、可用存储与 CPU 架构（`arm64-v8a` / `x86_64`），为每个模型自动标注适配状态。
   - **所有可下载模型**（`Hy-MT3 1.8B`、`HY-MT1.5 1.8B`、`EXAONE 4.0 1.2B`、`Qwen3 0.6B` 与法/西语 `PP-OCRv5`）均提供 **ModelScope 魔搭国内直连 / HF-Mirror 国内镜像 / HuggingFace 官方** 三线源，支持手动切换线路、一键测延迟、断点续传与全量 SHA-256 校验。
@@ -77,6 +80,7 @@
 
 | 推荐档位 | 模型 | 量化 / 体积 | 下载源（三线可切换） | 说明 |
 | :--- | :--- | :---: | :--- | :--- |
+| 8–12GB+ 旗舰精译 | `tencent/Hy-MT3-1.8B-GGUF` | `Q8_0` · 1.78 GB | ModelScope / HF-Mirror / HuggingFace | 8-bit 高精度量化，对白细节与流畅度更佳 |
 | 6–8GB+ 主力推荐 | `tencent/Hy-MT3-1.8B-GGUF` | `Q4_K_M` · 1.26 GB | ModelScope / HF-Mirror / HuggingFace | 102 语种互译，强化 OCR 错字容错与本地化口语 |
 | 6GB+ 更轻备选 | `tencent/HY-MT1.5-1.8B-GGUF` | `Q4_K_M` · 1.06 GB | ModelScope / HF-Mirror / HuggingFace | 比 Hy-MT3 轻约 200 MB |
 | 4–6GB 韩漫轻选 | `LGAI-EXAONE/EXAONE-4.0-1.2B-GGUF` | `Q4_K_M` · 775 MB | ModelScope / HF-Mirror / HuggingFace | 韩语原生轻量模型，敬语与语感自然 |
@@ -160,7 +164,7 @@ MangaLens/
 
 ## 当前状态与已知限制
 
-- 当前版本：`v0.4.2-alpha`（`minSdk 26`，正式包纯 `arm64-v8a`，已在 Android 15 模拟器及真机侧载验证）。
+- 当前版本：`v0.5.0-alpha`（`minSdk 26`，正式包纯 `arm64-v8a`，已在 Android 15 模拟器及真机侧载验证）。
 - 受 `FLAG_SECURE` 保护的阅读器界面会被系统限制截屏，无法抓取画面。
 - 本项目为本地端侧工具，不含任何云端 API 后端或漫画版权内容。
 

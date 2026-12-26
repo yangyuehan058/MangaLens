@@ -103,7 +103,7 @@ fun HomeScreen(
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "${settings.comicMode.shortName} · ${settings.translationStyle.displayName} · ${activeModel?.displayName ?: "未安装模型"}",
+                text = "${settings.activeSeriesProfile.name} · ${settings.comicMode.shortName} · ${settings.translationStyle.displayName} · ${activeModel?.displayName ?: "未安装模型"}",
                 style = ty.bodySmall,
                 color = cs.onSurfaceVariant
             )

@@ -2,10 +2,12 @@ package com.mangalens.app.engine
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.RectF
 import android.os.SystemClock
 import android.util.Log
 import com.mangalens.app.core.AppSettings
 import com.mangalens.app.core.BitmapUtils
+import com.mangalens.app.core.BubbleItem
 import com.mangalens.app.core.ContextPair
 import com.mangalens.app.core.DeviceProfiler
 import com.mangalens.app.core.Lang
@@ -20,8 +22,10 @@ import kotlinx.coroutines.withContext
 /**
  * End-to-end 5-step local offline comic translation pipeline with:
  * - Automatic source language detection (JP / KR / EN / FR / ES / ZH -> Target)
- * - Style-controlled translation (Hy-MT3 official 【style】 directive + custom note + mild sampling)
- * - Bilingual cross-page context memory (last 4 source=>target pairs for consistent honorifics & tone)
+ * - Cross-bubble continuation sentence merging for smoother tone & grammar
+ * - Per-series isolated context memory (up to 8 bilingual source=>target pairs)
+ * - Optional two-pass colloquial polishing ("精译润色") + single-bubble polish/retranslate
+ * - Manual region-select OCR & translation ("框选补译")
  * - Progressive chunk rendering for dense/long pages
  */
 class MangaPipeline(
@@ -31,13 +35,21 @@ class MangaPipeline(
     private val detector = BubbleDetector(context)
     private val ocrEngine = PpOcrEngine(context)
 
-    private val lastPageContext = ArrayDeque<ContextPair>()
-    private val resultCache = LinkedHashMap<Long, PipelineResult>(16, 0.75f, true)
+    // Isolated rolling bilingual context per series profile
+    private val contextBySeries = mutableMapOf<String, ArrayDeque<ContextPair>>()
+    private val resultCache = LinkedHashMap<Long, PipelineResult>(24, 0.75f, true)
 
-    fun clearContextMemory() {
-        lastPageContext.clear()
+    fun clearContextMemory(seriesId: String? = null) {
+        if (seriesId != null) {
+            contextBySeries.remove(seriesId)
+        } else {
+            contextBySeries.clear()
+        }
         resultCache.clear()
     }
+
+    private fun seriesContextDeque(seriesId: String): ArrayDeque<ContextPair> =
+        contextBySeries.getOrPut(seriesId) { ArrayDeque() }
 
     suspend fun translatePage(
         bitmap: Bitmap,
@@ -63,6 +75,9 @@ class MangaPipeline(
             (settings.translationStyle.ordinal.toLong() shl 40) xor
             settings.customStyleNote.hashCode().toLong() xor
             settings.glossary.hashCode().toLong() xor
+            settings.activeSeriesId.hashCode().toLong() xor
+            (if (settings.mergeSplitBubbles) 0x55L else 0xAAL) xor
+            (if (settings.enablePolishPass) 0x1337L else 0L) xor
             settings.activeLlmModelId.hashCode().toLong()
 
         if (useCache) {
@@ -126,21 +141,34 @@ class MangaPipeline(
             settings.sourceLang
         }
 
-        // Step 3: Load local LLM & run style-controlled translation
+        // Group continuation bubbles into coherent sentences before translation
+        val mergedGroups = SentenceMerger.groupForTranslation(
+            items = ocrItems,
+            comicMode = settings.comicMode,
+            enabled = settings.mergeSplitBubbles
+        )
+        val llmUnits = mergedGroups.map { it.proxyItem }
+        val mergedCount = mergedGroups.count { it.isMerged }
+        if (mergedCount > 0) {
+            Log.i(TAG, "SentenceMerger combined $mergedCount split-sentence pair(s)")
+        }
+
+        // Step 3: Load local LLM & run style-controlled translation (+ optional polish pass)
         val activeSpec = modelRegistry.getActiveLlmSpec(settings.activeLlmModelId)
         val modelFile = activeSpec?.let { modelRegistry.getInstalledModelFile(it) }
         val trStart = SystemClock.elapsedRealtime()
 
-        val translations = LinkedHashMap<Int, String>()
+        val groupTranslations = LinkedHashMap<Int, String>()
         var warning: String? = null
         val modelLabel = activeSpec?.displayName ?: "未安装模型"
 
         if (activeSpec == null || modelFile == null || !modelFile.exists()) {
             warning = "尚未安装本地翻译模型，请前往「模型」页下载或导入"
-            ocrItems.forEach { translations[it.bubble.id] = it.text }
+            llmUnits.forEach { groupTranslations[it.bubble.id] = it.text }
         } else {
             onProgress?.invoke("3/3 加载 ${activeSpec.displayName}…")
             val dynamicCtx = if (DeviceProfiler.inspect(context).totalRamMB >= 5500L) 1536 else 1024
+            val ctxLimit = if (dynamicCtx >= 1536) 6 else 4
             val loaded = LlamaBridge.ensureLoaded(
                 modelFile = modelFile,
                 nCtx = dynamicCtx,
@@ -149,23 +177,24 @@ class MangaPipeline(
             )
             if (!loaded) {
                 warning = "模型加载失败：请检查可用内存或文件完整性"
-                ocrItems.forEach { translations[it.bubble.id] = it.text }
+                llmUnits.forEach { groupTranslations[it.bubble.id] = it.text }
             } else {
-                val totalChars = ocrItems.sumOf { it.text.length }
-                val chunks = if (ocrItems.size >= 5 || totalChars >= 120) {
-                    ocrItems.chunked(4)
+                val totalChars = llmUnits.sumOf { it.text.length }
+                val chunks = if (llmUnits.size >= 5 || totalChars >= 120) {
+                    llmUnits.chunked(4)
                 } else {
-                    listOf(ocrItems)
+                    listOf(llmUnits)
                 }
 
-                var rollingContext = lastPageContext.toList()
+                val seriesCtx = seriesContextDeque(settings.activeSeriesId)
+                var rollingContext = seriesCtx.toList()
                 val promptLang = if (settings.sourceLang == Lang.AUTO) Lang.AUTO else settings.sourceLang
 
                 for ((ci, chunk) in chunks.withIndex()) {
                     val label = if (chunks.size > 1) {
                         "3/3 译文中 (${ci + 1}/${chunks.size}) · ${settings.translationStyle.shortName}"
                     } else {
-                        "3/3 译文中 (${chunk.size} 处) · ${settings.translationStyle.shortName}"
+                        "3/3 译文中 (${chunk.size} 句) · ${settings.translationStyle.shortName}"
                     }
                     onProgress?.invoke(label)
 
@@ -178,9 +207,9 @@ class MangaPipeline(
                         style = settings.translationStyle,
                         customStyleNote = settings.customStyleNote,
                         glossary = settings.glossary,
-                        previousContext = rollingContext
+                        previousContext = rollingContext.takeLast(ctxLimit)
                     )
-                    val maxTok = (chunk.sumOf { it.text.length } * 2 + 72).coerceIn(128, 640)
+                    val maxTok = (chunk.sumOf { it.text.length } * 2 + 80).coerceIn(128, 680)
                     val rawOut = LlamaBridge.generate(
                         systemPrompt = payload.systemPrompt,
                         userPrompt = payload.userPrompt,
@@ -190,10 +219,10 @@ class MangaPipeline(
                         stopWords = payload.stopWords,
                         idleUnloadMinutes = settings.idleUnloadMinutes
                     )
-                    Log.d(TAG, "Chunk ${ci + 1}/${chunks.size} [${settings.translationStyle.name}] raw:\n$rawOut")
-                    translations.putAll(TranslationParser.parseBatchOutput(rawOut, expectedIds))
+                    Log.d(TAG, "Chunk ${ci + 1}/${chunks.size} [${activeSpec.promptAdapterId}/${settings.translationStyle.name}] raw:\n$rawOut")
+                    groupTranslations.putAll(TranslationParser.parseBatchOutput(rawOut, expectedIds))
 
-                    val missing = chunk.filter { !translations.containsKey(it.bubble.id) }
+                    val missing = chunk.filter { !groupTranslations.containsKey(it.bubble.id) }
                     for (miss in missing.take(3)) {
                         val sp = PromptAdapters.buildSingleRetryPrompt(
                             adapterId = activeSpec.promptAdapterId,
@@ -202,32 +231,70 @@ class MangaPipeline(
                             targetLang = settings.targetLang,
                             style = settings.translationStyle,
                             customStyleNote = settings.customStyleNote,
-                            glossary = settings.glossary
+                            glossary = settings.glossary,
+                            previousContext = rollingContext
                         )
                         val singleRaw = LlamaBridge.generate(
                             systemPrompt = sp.systemPrompt,
                             userPrompt = sp.userPrompt,
                             rawPromptBuilder = sp.rawBuilder,
-                            maxTokens = (miss.text.length * 3 + 40).coerceIn(48, 220),
+                            maxTokens = (miss.text.length * 3 + 48).coerceIn(48, 240),
                             temperature = settings.temperature,
                             stopWords = sp.stopWords,
                             idleUnloadMinutes = settings.idleUnloadMinutes
                         )
                         val cleaned = TranslationParser.cleanOutput(singleRaw)
                         if (cleaned.isNotEmpty()) {
-                            translations[miss.bubble.id] = cleaned
+                            groupTranslations[miss.bubble.id] = cleaned
                         }
                     }
 
-                    // Carry bilingual source=>target pairs forward so tone/honorifics stay locked across chunks
+                    // Optional second-pass colloquial polishing
+                    if (settings.enablePolishPass) {
+                        val draftPairs = chunk.mapNotNull { unit ->
+                            val draft = groupTranslations[unit.bubble.id]?.trim().orEmpty()
+                            if (draft.isNotEmpty()) unit.bubble.id to (unit.text to draft) else null
+                        }
+                        if (draftPairs.isNotEmpty()) {
+                            onProgress?.invoke(
+                                if (chunks.size > 1) "3/3 口语润色 (${ci + 1}/${chunks.size})…"
+                                else "3/3 口语润色中…"
+                            )
+                            val polishPayload = PromptAdapters.buildPolishBatchPrompt(
+                                adapterId = activeSpec.promptAdapterId,
+                                pairs = draftPairs,
+                                targetLang = settings.targetLang,
+                                style = settings.translationStyle,
+                                customStyleNote = settings.customStyleNote
+                            )
+                            val polishRaw = LlamaBridge.generate(
+                                systemPrompt = polishPayload.systemPrompt,
+                                userPrompt = polishPayload.userPrompt,
+                                rawPromptBuilder = polishPayload.rawBuilder,
+                                maxTokens = (draftPairs.sumOf { it.second.second.length } * 2 + 80).coerceIn(128, 680),
+                                temperature = (settings.temperature * 0.8f).coerceAtLeast(0.10f),
+                                stopWords = polishPayload.stopWords,
+                                idleUnloadMinutes = settings.idleUnloadMinutes
+                            )
+                            val polished = TranslationParser.parseBatchOutput(
+                                polishRaw,
+                                draftPairs.map { it.first }
+                            )
+                            for ((id, text) in polished) {
+                                if (text.isNotBlank()) groupTranslations[id] = text
+                            }
+                        }
+                    }
+
                     val chunkPairs = chunk.mapNotNull { item ->
-                        val t = translations[item.bubble.id]?.trim().orEmpty()
+                        val t = groupTranslations[item.bubble.id]?.trim().orEmpty()
                         if (t.isNotEmpty()) ContextPair(item.text, t) else null
                     }
-                    rollingContext = (rollingContext + chunkPairs).takeLast(4)
+                    rollingContext = (rollingContext + chunkPairs).takeLast(8)
 
                     if (chunks.size > 1 && ci < chunks.lastIndex && onPartialResult != null) {
-                        val partialBubbles = buildRenderedList(ocrItems, translations, bgSamples)
+                        val expandedPartial = SentenceMerger.expandTranslations(mergedGroups, groupTranslations)
+                        val partialBubbles = buildRenderedList(ocrItems, expandedPartial, bgSamples)
                         if (partialBubbles.isNotEmpty()) {
                             onPartialResult(
                                 PipelineResult(
@@ -249,17 +316,25 @@ class MangaPipeline(
         }
         val trMs = SystemClock.elapsedRealtime() - trStart
 
-        val rendered = buildRenderedList(ocrItems, translations, bgSamples)
-        if (warning == null && rendered.isNotEmpty()) {
-            // Retain last 4 bilingual pairs across page turns
-            rendered.takeLast(4).forEach {
-                lastPageContext.addLast(ContextPair(it.sourceText, it.translatedText))
-                while (lastPageContext.size > 4) lastPageContext.removeFirst()
+        val expandedTranslations = SentenceMerger.expandTranslations(mergedGroups, groupTranslations)
+        val rendered = buildRenderedList(ocrItems, expandedTranslations, bgSamples)
+        if (warning == null && llmUnits.isNotEmpty()) {
+            val seriesCtx = seriesContextDeque(settings.activeSeriesId)
+            llmUnits.takeLast(8).forEach { unit ->
+                val t = groupTranslations[unit.bubble.id]?.trim().orEmpty()
+                if (t.isNotEmpty()) {
+                    seriesCtx.addLast(ContextPair(unit.text, t))
+                    while (seriesCtx.size > 8) seriesCtx.removeFirst()
+                }
             }
         }
 
         val totalMs = SystemClock.elapsedRealtime() - totalStart
-        val suffix = if (settings.sourceLang == Lang.AUTO) " · ${detectedScriptHint.chineseName}" else ""
+        val suffix = buildString {
+            if (settings.sourceLang == Lang.AUTO) append(" · ${detectedScriptHint.chineseName}")
+            if (mergedCount > 0) append(" · 合句$mergedCount")
+            if (settings.enablePolishPass) append(" · 润色")
+        }
         val result = PipelineResult(
             bubbles = rendered,
             timing = PipelineTiming(
@@ -281,6 +356,47 @@ class MangaPipeline(
             resultCache[cacheKey] = result
         }
         result
+    }
+
+    /**
+     * Manual drag-to-select OCR & translation for missed bubbles, captions, or stylized notes.
+     */
+    suspend fun translateRegion(
+        bitmap: Bitmap,
+        region: RectF,
+        settings: AppSettings,
+        bubbleId: Int
+    ): TranslatedBubble? = withContext(Dispatchers.Default) {
+        val safeRect = RectF(
+            region.left.coerceIn(0f, (bitmap.width - 8).toFloat()),
+            region.top.coerceIn(0f, (bitmap.height - 8).toFloat()),
+            region.right.coerceIn(region.left + 8f, bitmap.width.toFloat()),
+            region.bottom.coerceIn(region.top + 8f, bitmap.height.toFloat())
+        )
+        val bubble = BubbleItem(
+            id = bubbleId,
+            textBox = safeRect,
+            bubbleBox = null,
+            isFreeText = true,
+            detectionScore = 1f
+        )
+        val ocrItem = ocrEngine.recognizeBubble(bitmap, bubble, settings.sourceLang, settings.comicMode)
+        val cleanedText = normalizeOcrForTranslation(ocrItem.text)
+        if (cleanedText.isBlank()) return@withContext null
+
+        val translated = retranslateSingle(cleanedText, settings)
+        val bg = BitmapUtils.sampleBackground(bitmap, safeRect, null)
+        TranslatedBubble(
+            id = bubbleId,
+            textBox = safeRect,
+            bubbleBox = null,
+            isFreeText = true,
+            isVerticalSource = ocrItem.isVerticalSource,
+            sourceText = cleanedText,
+            translatedText = translated,
+            ocrConfidence = ocrItem.confidence,
+            bgSample = bg
+        )
     }
 
     private fun normalizeOcrForTranslation(raw: String): String {
@@ -340,9 +456,11 @@ class MangaPipeline(
     ): String {
         val activeSpec = modelRegistry.getActiveLlmSpec(settings.activeLlmModelId) ?: return sourceText
         val file = modelRegistry.getInstalledModelFile(activeSpec) ?: return sourceText
-        if (!LlamaBridge.ensureLoaded(file, nThreads = settings.llmThreads, idleUnloadMinutes = settings.idleUnloadMinutes)) {
+        val dynamicCtx = if (DeviceProfiler.inspect(context).totalRamMB >= 5500L) 1536 else 1024
+        if (!LlamaBridge.ensureLoaded(file, nCtx = dynamicCtx, nThreads = settings.llmThreads, idleUnloadMinutes = settings.idleUnloadMinutes)) {
             return sourceText
         }
+        val ctx = seriesContextDeque(settings.activeSeriesId).toList()
         val sp = PromptAdapters.buildSingleRetryPrompt(
             adapterId = activeSpec.promptAdapterId,
             text = sourceText,
@@ -350,18 +468,50 @@ class MangaPipeline(
             targetLang = settings.targetLang,
             style = settings.translationStyle,
             customStyleNote = settings.customStyleNote,
-            glossary = settings.glossary
+            glossary = settings.glossary,
+            previousContext = ctx
         )
         val raw = LlamaBridge.generate(
             systemPrompt = sp.systemPrompt,
             userPrompt = sp.userPrompt,
             rawPromptBuilder = sp.rawBuilder,
-            maxTokens = (sourceText.length * 3 + 48).coerceIn(48, 220),
+            maxTokens = (sourceText.length * 3 + 48).coerceIn(48, 240),
             temperature = settings.temperature,
             stopWords = sp.stopWords,
             idleUnloadMinutes = settings.idleUnloadMinutes
         )
         return TranslationParser.cleanOutput(raw).ifBlank { sourceText }
+    }
+
+    suspend fun polishSingle(
+        sourceText: String,
+        draftTranslation: String,
+        settings: AppSettings
+    ): String {
+        val activeSpec = modelRegistry.getActiveLlmSpec(settings.activeLlmModelId) ?: return draftTranslation
+        val file = modelRegistry.getInstalledModelFile(activeSpec) ?: return draftTranslation
+        val dynamicCtx = if (DeviceProfiler.inspect(context).totalRamMB >= 5500L) 1536 else 1024
+        if (!LlamaBridge.ensureLoaded(file, nCtx = dynamicCtx, nThreads = settings.llmThreads, idleUnloadMinutes = settings.idleUnloadMinutes)) {
+            return draftTranslation
+        }
+        val sp = PromptAdapters.buildPolishSinglePrompt(
+            adapterId = activeSpec.promptAdapterId,
+            sourceText = sourceText,
+            draftTranslation = draftTranslation,
+            targetLang = settings.targetLang,
+            style = settings.translationStyle,
+            customStyleNote = settings.customStyleNote
+        )
+        val raw = LlamaBridge.generate(
+            systemPrompt = sp.systemPrompt,
+            userPrompt = sp.userPrompt,
+            rawPromptBuilder = sp.rawBuilder,
+            maxTokens = (draftTranslation.length * 2 + 48).coerceIn(48, 220),
+            temperature = (settings.temperature * 0.8f).coerceAtLeast(0.10f),
+            stopWords = sp.stopWords,
+            idleUnloadMinutes = settings.idleUnloadMinutes
+        )
+        return TranslationParser.cleanOutput(raw).ifBlank { draftTranslation }
     }
 
     fun releaseVision() {

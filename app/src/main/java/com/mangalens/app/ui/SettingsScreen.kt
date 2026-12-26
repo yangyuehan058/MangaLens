@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -47,6 +48,9 @@ import com.mangalens.app.ui.theme.SectionCard
 fun SettingsScreen(
     settings: AppSettings,
     onUpdate: ((AppSettings) -> AppSettings) -> Unit,
+    onSwitchSeries: (String) -> Unit,
+    onCreateSeries: (String) -> Unit,
+    onDeleteActiveSeries: () -> Unit,
     onAddGlossary: (String, String) -> Unit,
     onRemoveGlossary: (String) -> Unit,
     onClearContext: () -> Unit,
@@ -56,6 +60,8 @@ fun SettingsScreen(
     val ty = MaterialTheme.typography
     var srcInput by remember { mutableStateOf("") }
     var tgtInput by remember { mutableStateOf("") }
+    var seriesInput by remember { mutableStateOf("") }
+    val activeProfile = settings.activeSeriesProfile
 
     Column(
         modifier = Modifier
@@ -82,10 +88,78 @@ fun SettingsScreen(
             }
         }
 
-        // Translation expressiveness & custom note
+        // Per-series character & context profiles
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("译文生动度与口吻", style = ty.labelMedium, color = cs.primary, modifier = Modifier.padding(start = 4.dp))
+            Text("作品预设（独立术语与语境）", style = ty.labelMedium, color = cs.primary, modifier = Modifier.padding(start = 4.dp))
             SectionCard(contentPadding = 14.dp) {
+                Text(
+                    "每部漫画单独保存阅读序、文风、角色口吻、术语表与最近 8 句跨页记忆，切书不串台。",
+                    style = ty.bodySmall,
+                    color = cs.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    settings.seriesProfiles.forEach { profile ->
+                        FilterChip(
+                            selected = profile.id == settings.activeSeriesId,
+                            onClick = { onSwitchSeries(profile.id) },
+                            label = { Text(profile.name, style = ty.labelMedium) }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = seriesInput,
+                        onValueChange = { seriesInput = it },
+                        label = { Text("新建作品预设") },
+                        placeholder = { Text("如：某韩漫 / 某日漫", style = ty.bodySmall) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = {
+                            if (seriesInput.isNotBlank()) {
+                                onCreateSeries(seriesInput)
+                                seriesInput = ""
+                            }
+                        },
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(Icons.Outlined.Add, contentDescription = "新建作品")
+                    }
+                    if (settings.seriesProfiles.size > 1) {
+                        IconButton(onClick = onDeleteActiveSeries) {
+                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "删除当前作品预设", tint = cs.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Translation fluency, expressiveness & role card
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("翻译流畅度与角色口吻 · ${activeProfile.name}", style = ty.labelMedium, color = cs.primary, modifier = Modifier.padding(start = 4.dp))
+            SectionCard(contentPadding = 14.dp) {
+                SettingSwitchRow(
+                    title = "跨气泡合句翻译",
+                    subtitle = "相邻半句（如韩/日省略号或连词结尾）合并译完再切回，语序更连贯",
+                    checked = settings.mergeSplitBubbles,
+                    onCheckedChange = { v -> onUpdate { it.copy(mergeSplitBubbles = v) } }
+                )
+                HorizontalDivider(thickness = 0.5.dp, color = cs.outlineVariant)
+                SettingSwitchRow(
+                    title = "双步口语润色（精译模式）",
+                    subtitle = "译后再去一遍翻译腔（更地道，耗时约 +1 秒；也可长按单个气泡按需润色）",
+                    checked = settings.enablePolishPass,
+                    onCheckedChange = { v -> onUpdate { it.copy(enablePolishPass = v) } }
+                )
+                HorizontalDivider(thickness = 0.5.dp, color = cs.outlineVariant)
+                Spacer(Modifier.height(10.dp))
                 Text("采样温度（越高越灵动，过低偏平淡）", style = ty.bodySmall, color = cs.onSurfaceVariant)
                 Spacer(Modifier.height(6.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -101,11 +175,11 @@ fun SettingsScreen(
                 OutlinedTextField(
                     value = settings.customStyleNote,
                     onValueChange = { v -> onUpdate { it.copy(customStyleNote = v) } },
-                    label = { Text("自定义作品口吻（可选）") },
-                    placeholder = { Text("例：男主话少冷峻，女主叫他哥", style = ty.bodySmall) },
+                    label = { Text("角色关系与口吻锚点（随当前作品保存）") },
+                    placeholder = { Text("例：女主叫男主前辈且全程用敬语，语气克制暧昧", style = ty.bodySmall) },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = false,
-                    maxLines = 2
+                    maxLines = 3
                 )
                 Spacer(Modifier.height(10.dp))
                 OutlinedButton(
@@ -113,7 +187,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(10.dp)
                 ) {
-                    Text("清空跨页语境记忆（换看新漫画时点一下）")
+                    Text("清空「${activeProfile.name}」的跨页语境记忆")
                 }
             }
         }
@@ -182,9 +256,9 @@ fun SettingsScreen(
             }
         }
 
-        // Glossary
+        // Glossary (scoped to active series profile)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("连载术语表", style = ty.labelMedium, color = cs.primary, modifier = Modifier.padding(start = 4.dp))
+            Text("术语表 · ${activeProfile.name}", style = ty.labelMedium, color = cs.primary, modifier = Modifier.padding(start = 4.dp))
             SectionCard(contentPadding = 14.dp) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -218,7 +292,7 @@ fun SettingsScreen(
                 }
                 if (settings.glossary.isEmpty()) {
                     Spacer(Modifier.height(10.dp))
-                    Text("暂无词条。长按任意译文气泡也可快捷加入。", style = ty.bodySmall, color = cs.onSurfaceVariant)
+                    Text("暂无词条。长按任意译文气泡也可快捷加入当前作品。", style = ty.bodySmall, color = cs.onSurfaceVariant)
                 } else {
                     Spacer(Modifier.height(8.dp))
                     settings.glossary.forEachIndexed { idx, entry ->
