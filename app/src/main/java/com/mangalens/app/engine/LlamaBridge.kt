@@ -44,6 +44,9 @@ object LlamaBridge {
     var loadedModelPath: String? = null
         private set
 
+    @Volatile
+    private var loadedCtx: Int = 0
+
     fun isLoaded(): Boolean = runCatching { nativeIsLoaded() }.getOrDefault(false)
 
     fun modelInfoJson(): String = runCatching { nativeGetModelInfoJson() }.getOrDefault("{}")
@@ -65,13 +68,14 @@ object LlamaBridge {
                 Log.e(TAG, "Model file does not exist: ${modelFile.absolutePath}")
                 return@withLock false
             }
-            if (isLoaded() && loadedModelPath == modelFile.absolutePath) {
+            if (isLoaded() && loadedModelPath == modelFile.absolutePath && loadedCtx == nCtx) {
                 scheduleIdleUnload(idleUnloadMinutes)
                 return@withLock true
             }
             Log.i(TAG, "Loading GGUF: ${modelFile.absolutePath} (ctx=$nCtx, threads=$nThreads)")
             val ok = nativeLoadModel(modelFile.absolutePath, nCtx, nThreads)
             loadedModelPath = if (ok) modelFile.absolutePath else null
+            loadedCtx = if (ok) nCtx else 0
             if (ok) scheduleIdleUnload(idleUnloadMinutes)
             ok
         }
@@ -106,6 +110,7 @@ object LlamaBridge {
         mutex.withLock {
             nativeUnloadModel()
             loadedModelPath = null
+            loadedCtx = 0
         }
     }
 
@@ -119,6 +124,7 @@ object LlamaBridge {
                     Log.i(TAG, "Idle timeout ($minutes min) reached; unloading GGUF to free RAM")
                     nativeUnloadModel()
                     loadedModelPath = null
+                    loadedCtx = 0
                 }
             }
         }

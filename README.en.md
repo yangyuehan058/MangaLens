@@ -15,24 +15,24 @@
 
 <p align="center">
   <img alt="Platform" src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-26446E" />
-  <img alt="Version" src="https://img.shields.io/badge/version-v0.4.1--alpha-D96B43" />
+  <img alt="Version" src="https://img.shields.io/badge/version-v0.4.2--alpha-D96B43" />
   <img alt="Runtime" src="https://img.shields.io/badge/runtime-llama.cpp%20%2B%20ONNX%20Runtime-385A8A" />
   <img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-2A6F4E" />
 </p>
 
 <p align="center">
-  <a href="https://github.com/yangyuehan058/MangaLens/releases/latest"><strong>⬇️ Download APK from Releases (v0.4.1-alpha, 87.7 MB)</strong></a>
+  <a href="https://github.com/yangyuehan058/MangaLens/releases/latest"><strong>⬇️ Download APK from Releases (v0.4.2-alpha, 74.1 MB · arm64)</strong></a>
 </p>
 
 ---
 
 ## Download & Install
 
-Head to **[GitHub Releases](https://github.com/yangyuehan058/MangaLens/releases/tag/v0.4.1-alpha)** and download **`MangaLens-v0.4.1-alpha-arm64-x86_64.apk`** (includes bubble detection and base multilingual/KO/EN OCR; supports `arm64-v8a` phones and `x86_64` emulators, Android 8.0+).
+Head to **[GitHub Releases](https://github.com/yangyuehan058/MangaLens/releases/tag/v0.4.2-alpha)** and download **`MangaLens-v0.4.2-alpha-arm64.apk`** (includes bubble detection and base multilingual/KO/EN OCR; lean `arm64-v8a` build for Android 8.0+; use a `debug` build if running on an `x86_64` emulator).
 
 After installing, open the **Models** tab in the app to download a translation LLM matching your device RAM (`Hy-MT3 1.8B` / `EXAONE 4.0 1.2B` / `Qwen3 0.6B`), or import a local `.gguf` file.
 
-> Note: The `v0.4.1-alpha` preview APK is signed with a debug keystore for convenient sideload testing.
+> Note: The `v0.4.2-alpha` preview APK is signed with a debug keystore for convenient sideload testing.
 
 ## Features
 
@@ -160,7 +160,7 @@ MangaLens/
 
 ## Status & Known Limitations
 
-- Current version: `v0.4.1-alpha` (`minSdk 26`), verified on Android 15 emulator and sideloaded physical device testing.
+- Current version: `v0.4.2-alpha` (`minSdk 26`, lean `arm64-v8a` release APK), verified on Android 15 emulator and sideloaded physical device testing.
 - Reader apps protected with `FLAG_SECURE` block screen capture at the OS level.
 - MangaLens is a purely local translation utility and includes no cloud backend or copyrighted comic content.
 

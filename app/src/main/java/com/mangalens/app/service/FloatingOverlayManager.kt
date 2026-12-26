@@ -26,6 +26,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.mangalens.app.core.ComicMode
+import com.mangalens.app.core.FreeTextStyle
 import com.mangalens.app.core.LayoutStyle
 import com.mangalens.app.core.PipelineResult
 import com.mangalens.app.core.TranslatedBubble
@@ -64,7 +65,22 @@ class FloatingOverlayManager(
     private var hasLastResult = false
     private var currentComicMode = ComicMode.WEBTOON_KR
     private var currentLayoutStyle = LayoutStyle.AUTO
+    private var currentFreeTextStyle = FreeTextStyle.FROSTED_PILL
     private var currentTranslationStyle = TranslationStyle.MANHWA_DRAMA
+    private var dimIdleBall = true
+    private val dimBallRunnable = Runnable {
+        if (dimIdleBall && menuView == null && ballView?.orbState != BallState.TRANSLATING) {
+            ballView?.animate()?.alpha(0.42f)?.setDuration(280L)?.start()
+        }
+    }
+
+    private fun wakeAndScheduleDim() {
+        handler.removeCallbacks(dimBallRunnable)
+        ballView?.animate()?.alpha(0.95f)?.setDuration(120L)?.start()
+        if (dimIdleBall) {
+            handler.postDelayed(dimBallRunnable, 3500L)
+        }
+    }
 
     private val overlayType: Int
         get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -118,6 +134,8 @@ class FloatingOverlayManager(
         ball.setOnTouchListener { v, ev ->
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    handler.removeCallbacks(dimBallRunnable)
+                    v.animate().cancel()
                     v.alpha = 1f
                     downRawX = ev.rawX
                     downRawY = ev.rawY
@@ -143,7 +161,7 @@ class FloatingOverlayManager(
                     if (moved) {
                         lp.x = if (lp.x + size / 2 < w / 2) dp(6f) else w - size - dp(6f)
                         runCatching { wm.updateViewLayout(ball, lp) }
-                        v.alpha = 0.84f
+                        wakeAndScheduleDim()
                     } else {
                         val now = System.currentTimeMillis()
                         if (now - lastTapTime < 320L) {
@@ -180,6 +198,7 @@ class FloatingOverlayManager(
         ballView = ball
         ballParams = lp
         runCatching { wm.addView(ball, lp) }
+        wakeAndScheduleDim()
     }
 
     fun setBallVisible(visible: Boolean) {
@@ -195,6 +214,8 @@ class FloatingOverlayManager(
             spinAnimator?.cancel()
             spinAnimator = null
             if (state == BallState.TRANSLATING) {
+                handler.removeCallbacks(dimBallRunnable)
+                ball.animate().alpha(1f).setDuration(100L).start()
                 spinAnimator = ValueAnimator.ofFloat(0f, 360f).apply {
                     duration = 1000L
                     repeatCount = ValueAnimator.INFINITE
@@ -205,15 +226,32 @@ class FloatingOverlayManager(
                     }
                     start()
                 }
+            } else {
+                wakeAndScheduleDim()
             }
         }
     }
 
-    fun updateStyle(mode: ComicMode, layout: LayoutStyle, translationStyle: TranslationStyle) {
+    fun updateStyle(
+        mode: ComicMode,
+        layout: LayoutStyle,
+        translationStyle: TranslationStyle,
+        freeTextStyle: FreeTextStyle = currentFreeTextStyle,
+        dimIdle: Boolean = dimIdleBall
+    ) {
         currentComicMode = mode
         currentLayoutStyle = layout
         currentTranslationStyle = translationStyle
+        currentFreeTextStyle = freeTextStyle
+        dimIdleBall = dimIdle
         overlayView?.layoutStyle = layout
+        overlayView?.freeTextStyle = freeTextStyle
+        if (!dimIdle) {
+            handler.removeCallbacks(dimBallRunnable)
+            ballView?.animate()?.alpha(0.92f)?.setDuration(120L)?.start()
+        } else {
+            wakeAndScheduleDim()
+        }
     }
 
     fun showStatus(text: String?) {
@@ -268,6 +306,7 @@ class FloatingOverlayManager(
                 return@post
             }
             hasLastResult = true
+            val isNewOverlay = overlayView == null
             val view = overlayView ?: BubbleOverlayView(
                 context,
                 onBubbleLongPress = { showInspector(it) },
@@ -295,11 +334,13 @@ class FloatingOverlayManager(
                 overlayView = it
             }
 
-            ballView?.let { b ->
-                ballParams?.let { p ->
-                    runCatching {
-                        wm.removeView(b)
-                        wm.addView(b, p)
+            if (isNewOverlay) {
+                ballView?.let { b ->
+                    ballParams?.let { p ->
+                        runCatching {
+                            wm.removeView(b)
+                            wm.addView(b, p)
+                        }
                     }
                 }
             }
@@ -307,6 +348,7 @@ class FloatingOverlayManager(
             view.sourceBitmapWidth = srcW
             view.sourceBitmapHeight = srcH
             view.layoutStyle = currentLayoutStyle
+            view.freeTextStyle = currentFreeTextStyle
             view.showBorderHint = showBorderHint
             view.bubbles = result.bubbles
             view.visibility = View.VISIBLE
@@ -508,7 +550,11 @@ class FloatingOverlayManager(
                 val t = editTarget.text.toString().trim()
                 if (t.isNotEmpty()) {
                     onAddGlossary(bubble.sourceText, t)
-                    Toast.makeText(context, "已存入术语表", Toast.LENGTH_SHORT).show()
+                    val cur = overlayView?.bubbles
+                    if (cur != null) {
+                        overlayView?.bubbles = cur.map { if (it.id == bubble.id) it.copy(translatedText = t) else it }
+                    }
+                    Toast.makeText(context, "已存入术语表并更新译文", Toast.LENGTH_SHORT).show()
                 }
                 dismissInspector()
             }

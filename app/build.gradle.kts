@@ -14,12 +14,8 @@ android {
         applicationId = "com.mangalens.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.4.1-alpha"
-
-        ndk {
-            abiFilters += listOf("arm64-v8a", "x86_64")
-        }
+        versionCode = 6
+        versionName = "0.4.2-alpha"
 
         externalNativeBuild {
             cmake {
@@ -50,7 +46,6 @@ android {
             isDebuggable = true
             ndk {
                 // Emulator verification uses x86_64; real phones use arm64-v8a
-                abiFilters.clear()
                 abiFilters += listOf("x86_64", "arm64-v8a")
             }
         }
@@ -63,7 +58,6 @@ android {
                 "proguard-rules.pro"
             )
             ndk {
-                abiFilters.clear()
                 abiFilters += listOf("arm64-v8a")
             }
         }

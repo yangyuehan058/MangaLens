@@ -12,6 +12,7 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import android.view.MotionEvent
 import android.view.View
+import com.mangalens.app.core.FreeTextStyle
 import com.mangalens.app.core.LayoutStyle
 import com.mangalens.app.core.TranslatedBubble
 import kotlin.math.ceil
@@ -39,6 +40,12 @@ class BubbleOverlayView(
         }
 
     var layoutStyle: LayoutStyle = LayoutStyle.AUTO
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    var freeTextStyle: FreeTextStyle = FreeTextStyle.FROSTED_PILL
         set(value) {
             field = value
             invalidate()
@@ -76,38 +83,52 @@ class BubbleOverlayView(
             val drawRect = computeFitRect(bubble, sx, sy)
             val isDarkBg = bubble.bgSample.luminance < 128f
             val useSolidMask = !bubble.isFreeText && bubble.bgSample.isSolidClean
+            val useOutlineOnly = bubble.isFreeText && freeTextStyle == FreeTextStyle.OUTLINE_TEXT
 
-            // Draw fitted background mask
+            // Draw fitted background mask (skipped for outline-only free text over artwork)
+            val aspect = drawRect.width() / drawRect.height().coerceAtLeast(1f)
+            val useOval = useSolidMask && bubble.bubbleBox != null && aspect in 0.42f..2.4f
             val rx = if (bubble.isFreeText) 16f else min(drawRect.width(), drawRect.height()) * 0.28f
-            if (useSolidMask) {
-                // Fully opaque sampled bubble fill so original glyph shadows never bleed through
-                maskPaint.color = Color.argb(
-                    255,
-                    Color.red(bubble.bgSample.color),
-                    Color.green(bubble.bgSample.color),
-                    Color.blue(bubble.bgSample.color)
-                )
-                canvas.drawRoundRect(drawRect, rx, rx, maskPaint)
-            } else {
-                // Colorful webtoon / gradient / free narration -> high-opacity frosted capsule
-                maskPaint.color = if (isDarkBg) Color.argb(242, 18, 22, 29) else Color.argb(246, 252, 252, 250)
-                canvas.drawRoundRect(drawRect, rx, rx, maskPaint)
-                strokePaint.color = if (isDarkBg) Color.argb(90, 255, 255, 255) else Color.argb(70, 25, 28, 35)
-                strokePaint.strokeWidth = 2f
-                canvas.drawRoundRect(drawRect, rx, rx, strokePaint)
+            if (!useOutlineOnly) {
+                if (useSolidMask) {
+                    // Fully opaque sampled bubble fill so original glyph shadows never bleed through
+                    maskPaint.color = Color.argb(
+                        255,
+                        Color.red(bubble.bgSample.color),
+                        Color.green(bubble.bgSample.color),
+                        Color.blue(bubble.bgSample.color)
+                    )
+                    if (useOval) {
+                        canvas.drawOval(drawRect, maskPaint)
+                    } else {
+                        canvas.drawRoundRect(drawRect, rx, rx, maskPaint)
+                    }
+                } else {
+                    // Colorful webtoon / gradient / free narration -> high-opacity frosted capsule
+                    maskPaint.color = if (isDarkBg) Color.argb(242, 18, 22, 29) else Color.argb(246, 252, 252, 250)
+                    canvas.drawRoundRect(drawRect, rx, rx, maskPaint)
+                    strokePaint.color = if (isDarkBg) Color.argb(90, 255, 255, 255) else Color.argb(70, 25, 28, 35)
+                    strokePaint.strokeWidth = 2f
+                    canvas.drawRoundRect(drawRect, rx, rx, strokePaint)
+                }
             }
 
             if (showBorderHint) {
                 strokePaint.color = Color.argb(180, 74, 178, 255)
                 strokePaint.strokeWidth = 2.5f
-                canvas.drawRoundRect(drawRect, rx, rx, strokePaint)
+                if (useOval) canvas.drawOval(drawRect, strokePaint)
+                else canvas.drawRoundRect(drawRect, rx, rx, strokePaint)
             }
 
             val fgColor = if (isDarkBg) Color.WHITE else Color.rgb(20, 22, 26)
+            val outlineColor = if (useOutlineOnly) {
+                if (isDarkBg) Color.argb(240, 14, 14, 18) else Color.argb(245, 255, 255, 255)
+            } else 0
             val useVertical = shouldDrawVertical(bubble, drawRect)
 
-            val padX = (drawRect.width() * 0.08f).coerceIn(6f, 20f)
-            val padY = (drawRect.height() * 0.08f).coerceIn(6f, 20f)
+            val padFrac = if (useOval) 0.11f else 0.08f
+            val padX = (drawRect.width() * padFrac).coerceIn(6f, 24f)
+            val padY = (drawRect.height() * padFrac).coerceIn(6f, 24f)
             val inner = RectF(
                 drawRect.left + padX,
                 drawRect.top + padY,
@@ -117,9 +138,9 @@ class BubbleOverlayView(
             if (inner.width() < 12f || inner.height() < 12f) continue
 
             if (useVertical) {
-                drawVerticalCjk(canvas, bubble.translatedText, inner, fgColor)
+                drawVerticalCjk(canvas, bubble.translatedText, inner, fgColor, outlineColor)
             } else {
-                drawHorizontalFitted(canvas, bubble.translatedText, inner, fgColor)
+                drawHorizontalFitted(canvas, bubble.translatedText, inner, fgColor, outlineColor)
             }
         }
     }
@@ -196,11 +217,18 @@ class BubbleOverlayView(
         return text.substring(0, best + 1) + "\n" + text.substring(best + 1).trimStart()
     }
 
-    private fun drawHorizontalFitted(canvas: Canvas, rawText: String, inner: RectF, color: Int) {
+    private fun drawHorizontalFitted(
+        canvas: Canvas,
+        rawText: String,
+        inner: RectF,
+        color: Int,
+        outlineColor: Int
+    ) {
         val text = smartComicLineBreak(rawText)
         val maxW = inner.width().toInt().coerceAtLeast(16)
         val maxH = inner.height()
         textPaint.color = color
+        textPaint.style = Paint.Style.FILL
 
         var low = sp(10f)
         var high = min(sp(30f), maxH * 0.8f).coerceAtLeast(low)
@@ -234,35 +262,51 @@ class BubbleOverlayView(
         canvas.save()
         val dy = inner.top + (maxH - finalLayout.height) * 0.5f
         canvas.translate(inner.left, dy.coerceAtLeast(inner.top))
+        if (outlineColor != 0) {
+            textPaint.style = Paint.Style.STROKE
+            textPaint.strokeJoin = Paint.Join.ROUND
+            textPaint.strokeWidth = (bestSize * 0.22f).coerceIn(3f, 8f)
+            textPaint.color = outlineColor
+            finalLayout.draw(canvas)
+        }
+        textPaint.style = Paint.Style.FILL
+        textPaint.color = color
         finalLayout.draw(canvas)
         canvas.restore()
     }
 
-    private fun drawVerticalCjk(canvas: Canvas, text: String, inner: RectF, color: Int) {
+    private fun drawVerticalCjk(
+        canvas: Canvas,
+        text: String,
+        inner: RectF,
+        color: Int,
+        outlineColor: Int
+    ) {
         val chars = text.replace("\n", "").toList()
         if (chars.isEmpty()) return
-        textPaint.color = color
         textPaint.textAlign = Paint.Align.CENTER
 
-        // Find largest font size that fits columns right-to-left
-        var fontSize = min(sp(26f), inner.width() * 0.85f)
-        val minSize = sp(10f)
-        var bestSize = minSize
+        // Binary-search largest font size that fits columns right-to-left
+        var low = sp(10f)
+        var high = min(sp(26f), inner.width() * 0.85f).coerceAtLeast(low)
+        var bestSize = low
         var bestCols = 1
         var bestPerCol = chars.size
 
-        while (fontSize >= minSize) {
-            val charStepY = fontSize * 1.08f
-            val colStepX = fontSize * 1.20f
+        repeat(9) {
+            val mid = (low + high) * 0.5f
+            val charStepY = mid * 1.08f
+            val colStepX = mid * 1.20f
             val perCol = (inner.height() / charStepY).toInt().coerceAtLeast(1)
             val colsNeeded = ceil(chars.size.toDouble() / perCol).toInt()
-            if (colsNeeded * colStepX <= inner.width() + fontSize * 0.25f) {
-                bestSize = fontSize
+            if (colsNeeded * colStepX <= inner.width() + mid * 0.25f) {
+                bestSize = mid
                 bestCols = colsNeeded
                 bestPerCol = perCol
-                break
+                low = mid
+            } else {
+                high = mid
             }
-            fontSize -= 1.5f
         }
 
         textPaint.textSize = bestSize
@@ -271,6 +315,7 @@ class BubbleOverlayView(
         val totalW = bestCols * colStepX
         val startRightX = inner.centerX() + totalW * 0.5f - colStepX * 0.5f
         val fm = textPaint.fontMetrics
+        val strokeW = (bestSize * 0.22f).coerceIn(3f, 7f)
 
         for (col in 0 until bestCols) {
             val startIdx = col * bestPerCol
@@ -283,15 +328,33 @@ class BubbleOverlayView(
             for (i in 0 until count) {
                 val ch = chars[startIdx + i].toString()
                 val mapped = when (ch) {
-                    "（" -> "︵"
-                    "）" -> "︶"
+                    "（", "(" -> "︵"
+                    "）", ")" -> "︶"
                     "「" -> "﹁"
                     "」" -> "﹂"
+                    "『" -> "﹃"
+                    "』" -> "﹄"
+                    "《" -> "︽"
+                    "》" -> "︾"
+                    "〈" -> "︿"
+                    "〉" -> "﹀"
+                    "【" -> "︻"
+                    "】" -> "︼"
                     "…" -> "⋮"
-                    "—", "ー" -> "｜"
+                    "—", "ー", "～", "~" -> "｜"
                     else -> ch
                 }
-                canvas.drawText(mapped, cx, startY + i * charStepY, textPaint)
+                val gy = startY + i * charStepY
+                if (outlineColor != 0) {
+                    textPaint.style = Paint.Style.STROKE
+                    textPaint.strokeJoin = Paint.Join.ROUND
+                    textPaint.strokeWidth = strokeW
+                    textPaint.color = outlineColor
+                    canvas.drawText(mapped, cx, gy, textPaint)
+                }
+                textPaint.style = Paint.Style.FILL
+                textPaint.color = color
+                canvas.drawText(mapped, cx, gy, textPaint)
             }
         }
         textPaint.textAlign = Paint.Align.LEFT

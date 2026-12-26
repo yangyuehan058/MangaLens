@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.RectF
+import android.media.Image
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -138,6 +139,38 @@ object BitmapUtils {
             if (lum > 10) nonBlack++
         }
         return nonBlack < (pixels.size * 0.01f)
+    }
+
+    /**
+     * Zero-copy stride-sampled grayscale signature of the central comic area (15%..85% height)
+     * directly from ImageReader's RGBA buffer, avoiding 18 MB full-frame Bitmap copies on every poll.
+     */
+    fun computeMidRegionLumaFromImage(image: Image, size: Int = 32): ByteArray {
+        val plane = image.planes[0]
+        val buf = plane.buffer
+        val pixelStride = plane.pixelStride
+        val rowStride = plane.rowStride
+        val w = image.width.coerceAtLeast(1)
+        val h = image.height.coerceAtLeast(1)
+        val top = (h * 0.15f).toInt().coerceIn(0, (h - 1).coerceAtLeast(0))
+        val bandH = (h * 0.70f).toInt().coerceIn(1, h - top)
+        val out = ByteArray(size * size)
+        val cap = buf.capacity()
+        for (gy in 0 until size) {
+            val y = (top + (gy * bandH) / size).coerceIn(0, h - 1)
+            val rowOff = y * rowStride
+            for (gx in 0 until size) {
+                val x = ((gx * w) / size).coerceIn(0, w - 1)
+                val idx = rowOff + x * pixelStride
+                if (idx + 2 < cap) {
+                    val r = buf.get(idx).toInt() and 0xFF
+                    val g = buf.get(idx + 1).toInt() and 0xFF
+                    val b = buf.get(idx + 2).toInt() and 0xFF
+                    out[gy * size + gx] = ((r * 30 + g * 59 + b * 11) / 100).toByte()
+                }
+            }
+        }
+        return out
     }
 
     /**

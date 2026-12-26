@@ -16,8 +16,11 @@ data class AppSettings(
     val customStyleNote: String = "",
     val temperature: Float = 0.22f,
     val layoutStyle: LayoutStyle = LayoutStyle.AUTO,
+    val freeTextStyle: FreeTextStyle = FreeTextStyle.FROSTED_PILL,
     val translateFreeText: Boolean = true,
     val autoClearOnScroll: Boolean = true,
+    val autoTranslateOnScroll: Boolean = false,
+    val dimIdleBall: Boolean = true,
     val showOriginalBorderHint: Boolean = false,
     val idleUnloadMinutes: Int = 5,
     val activeLlmModelId: String = "tx-hymt3-1.8b-q4km",
@@ -52,6 +55,9 @@ class SettingsStore(context: Context) {
         val layout = prefs.getString("layout_style", LayoutStyle.AUTO.name)
             ?.let { runCatching { LayoutStyle.valueOf(it) }.getOrNull() }
             ?: LayoutStyle.AUTO
+        val freeTextStyle = prefs.getString("free_text_style", FreeTextStyle.FROSTED_PILL.name)
+            ?.let { runCatching { FreeTextStyle.valueOf(it) }.getOrNull() }
+            ?: FreeTextStyle.FROSTED_PILL
         val glossaryRaw = prefs.getString("glossary_json", "[]") ?: "[]"
         val glossary = runCatching { json.decodeFromString<List<GlossaryEntry>>(glossaryRaw) }
             .getOrDefault(emptyList())
@@ -72,8 +78,11 @@ class SettingsStore(context: Context) {
             customStyleNote = prefs.getString("custom_style_note", "") ?: "",
             temperature = prefs.getFloat("llm_temp", 0.22f).coerceIn(0f, 0.7f),
             layoutStyle = layout,
+            freeTextStyle = freeTextStyle,
             translateFreeText = prefs.getBoolean("translate_free_text", true),
             autoClearOnScroll = prefs.getBoolean("auto_clear_on_scroll", true),
+            autoTranslateOnScroll = prefs.getBoolean("auto_translate_on_scroll", false),
+            dimIdleBall = prefs.getBoolean("dim_idle_ball", true),
             showOriginalBorderHint = prefs.getBoolean("show_border_hint", false),
             idleUnloadMinutes = prefs.getInt("idle_unload_min", 5),
             activeLlmModelId = prefs.getString("active_llm_id", "tx-hymt3-1.8b-q4km") ?: "tx-hymt3-1.8b-q4km",
@@ -96,8 +105,11 @@ class SettingsStore(context: Context) {
             .putString("custom_style_note", next.customStyleNote)
             .putFloat("llm_temp", next.temperature)
             .putString("layout_style", next.layoutStyle.name)
+            .putString("free_text_style", next.freeTextStyle.name)
             .putBoolean("translate_free_text", next.translateFreeText)
             .putBoolean("auto_clear_on_scroll", next.autoClearOnScroll)
+            .putBoolean("auto_translate_on_scroll", next.autoTranslateOnScroll)
+            .putBoolean("dim_idle_ball", next.dimIdleBall)
             .putBoolean("show_border_hint", next.showOriginalBorderHint)
             .putInt("idle_unload_min", next.idleUnloadMinutes)
             .putString("active_llm_id", next.activeLlmModelId)

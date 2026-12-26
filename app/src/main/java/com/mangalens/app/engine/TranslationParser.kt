@@ -18,7 +18,16 @@ object TranslationParser {
             .replace("<|eos|>", "")
             .replace("<|extra_0|>", "")
             .replace("<|extra_4|>", "")
+            .replace("[|endofturn|]", "")
+            .replace("[|assistant|]", "")
+            .replace("[|user|]", "")
             .trim()
+            .let { s ->
+                // Strip stray wrapping quote pairs occasionally added by small LLMs
+                if (s.length >= 2 && ((s.startsWith("\"") && s.endsWith("\"")) || (s.startsWith("“") && s.endsWith("”")))) {
+                    s.substring(1, s.length - 1).trim()
+                } else s
+            }
     }
 
     /**

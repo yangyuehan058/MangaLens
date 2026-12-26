@@ -52,6 +52,8 @@ class ScreenCaptureService : Service() {
     private var translateJob: Job? = null
     private var scrollWatchJob: Job? = null
     private var lastOverlayBaselineLuma: ByteArray? = null
+    private var lastSettledLuma: ByteArray? = null
+    private var sawScrollMotion: Boolean = false
     private var overlayShownAtMs: Long = 0L
     private var consecutiveScrollDiffs: Int = 0
     private var screenW = 1080
@@ -106,10 +108,13 @@ class ScreenCaptureService : Service() {
             },
             onStopService = { stopSelf() }
         )
+        val sInit = app.settingsStore.current
         overlayManager?.updateStyle(
-            app.settingsStore.current.comicMode,
-            app.settingsStore.current.layoutStyle,
-            app.settingsStore.current.translationStyle
+            sInit.comicMode,
+            sInit.layoutStyle,
+            sInit.translationStyle,
+            sInit.freeTextStyle,
+            sInit.dimIdleBall
         )
     }
 
@@ -218,7 +223,13 @@ class ScreenCaptureService : Service() {
         translateJob = scope.launch {
             val app = application as MangaLensApp
             val settings = app.settingsStore.current
-            overlayManager?.updateStyle(settings.comicMode, settings.layoutStyle, settings.translationStyle)
+            overlayManager?.updateStyle(
+                settings.comicMode,
+                settings.layoutStyle,
+                settings.translationStyle,
+                settings.freeTextStyle,
+                settings.dimIdleBall
+            )
 
             // Hide ball & old overlay briefly so capture gets clean manga pixels
             lastOverlayBaselineLuma = null
@@ -273,11 +284,22 @@ class ScreenCaptureService : Service() {
         }
     }
 
+    private fun grabMidRegionLumaZeroCopy(): ByteArray? {
+        val reader = imageReader ?: return null
+        val image = reader.acquireLatestImage() ?: return null
+        return try {
+            BitmapUtils.computeMidRegionLumaFromImage(image, 32)
+        } finally {
+            image.close()
+        }
+    }
+
     private fun captureOverlayBaseline() {
-        val postFrame = grabLatestFrame() ?: return
-        lastOverlayBaselineLuma = BitmapUtils.computeMidRegionLuma(postFrame, 32)
+        val luma = grabMidRegionLumaZeroCopy() ?: return
+        lastOverlayBaselineLuma = luma
+        lastSettledLuma = luma
+        sawScrollMotion = false
         consecutiveScrollDiffs = 0
-        postFrame.recycle()
     }
 
     private fun startScrollWatcher() {
@@ -286,25 +308,44 @@ class ScreenCaptureService : Service() {
             while (isActive) {
                 delay(750L)
                 val app = application as MangaLensApp
-                if (!app.settingsStore.current.autoClearOnScroll) continue
+                val curSettings = app.settingsStore.current
+                if (!curSettings.autoClearOnScroll && !curSettings.autoTranslateOnScroll) continue
                 if (translateJob?.isActive == true) continue
-                val prev = lastOverlayBaselineLuma ?: continue
-                // Never auto-clear during minimum reading grace period (3.2s after appearing)
-                if (System.currentTimeMillis() - overlayShownAtMs < 3200L) continue
-                val frame = grabLatestFrame() ?: continue
-                val cur = BitmapUtils.computeMidRegionLuma(frame, 32)
-                frame.recycle()
-                val diff = BitmapUtils.meanAbsDiff(prev, cur)
-                if (diff > 32f) {
-                    consecutiveScrollDiffs++
-                    // Require 2 consecutive changed frames (~1.5s) to confirm real scroll/page turn
-                    if (consecutiveScrollDiffs >= 2) {
-                        lastOverlayBaselineLuma = null
+                val prev = lastOverlayBaselineLuma ?: lastSettledLuma
+                val cur = grabMidRegionLumaZeroCopy() ?: continue
+
+                if (lastOverlayBaselineLuma != null) {
+                    // Never auto-clear during minimum reading grace period (3.2s after appearing)
+                    if (System.currentTimeMillis() - overlayShownAtMs < 3200L) continue
+                    val diff = BitmapUtils.meanAbsDiff(lastOverlayBaselineLuma!!, cur)
+                    if (diff > 32f) {
+                        consecutiveScrollDiffs++
+                        if (consecutiveScrollDiffs >= 2) {
+                            lastOverlayBaselineLuma = null
+                            consecutiveScrollDiffs = 0
+                            sawScrollMotion = true
+                            lastSettledLuma = cur
+                            if (curSettings.autoClearOnScroll) {
+                                overlayManager?.clearTranslationOverlay()
+                            }
+                        }
+                    } else {
                         consecutiveScrollDiffs = 0
-                        overlayManager?.clearTranslationOverlay()
+                    }
+                } else if (curSettings.autoTranslateOnScroll && prev != null) {
+                    val moveDiff = BitmapUtils.meanAbsDiff(prev, cur)
+                    if (moveDiff > 22f) {
+                        sawScrollMotion = true
+                        lastSettledLuma = cur
+                    } else if (sawScrollMotion && moveDiff < 9f) {
+                        // Scroll settled cleanly on a new screen -> trigger auto-translation!
+                        sawScrollMotion = false
+                        triggerScreenTranslate()
+                    } else {
+                        lastSettledLuma = cur
                     }
                 } else {
-                    consecutiveScrollDiffs = 0
+                    lastSettledLuma = cur
                 }
             }
         }
@@ -333,7 +374,7 @@ class ScreenCaptureService : Service() {
             PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_menu_search)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
             .setContentTitle(getString(R.string.notification_title))
             .setContentText(getString(R.string.notification_text))
             .setContentIntent(openIntent)

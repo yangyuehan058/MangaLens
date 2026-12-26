@@ -41,6 +41,11 @@ enum class LayoutStyle(val displayName: String) {
     HORIZONTAL("统一横排")
 }
 
+enum class FreeTextStyle(val displayName: String) {
+    FROSTED_PILL("磨砂底丸"),
+    OUTLINE_TEXT("描边无底")
+}
+
 enum class ThemeMode(val displayName: String) {
     SYSTEM("跟随系统"),
     LIGHT("纸感浅色"),

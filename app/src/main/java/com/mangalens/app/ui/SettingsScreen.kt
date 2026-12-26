@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.mangalens.app.core.AppSettings
+import com.mangalens.app.core.FreeTextStyle
 import com.mangalens.app.core.LayoutStyle
 import com.mangalens.app.core.ThemeMode
 import com.mangalens.app.ui.theme.SectionCard
@@ -130,6 +131,18 @@ fun SettingsScreen(
                         )
                     }
                 }
+                Spacer(Modifier.height(6.dp))
+                Text("彩底 / 框外文字样式", style = ty.bodySmall, color = cs.onSurfaceVariant)
+                Spacer(Modifier.height(4.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FreeTextStyle.entries.forEach { ft ->
+                        FilterChip(
+                            selected = settings.freeTextStyle == ft,
+                            onClick = { onUpdate { it.copy(freeTextStyle = ft) } },
+                            label = { Text(ft.displayName, style = ty.labelMedium) }
+                        )
+                    }
+                }
                 Spacer(Modifier.height(8.dp))
                 HorizontalDivider(thickness = 0.5.dp, color = cs.outlineVariant)
                 SettingSwitchRow(
@@ -140,8 +153,22 @@ fun SettingsScreen(
                 )
                 HorizontalDivider(thickness = 0.5.dp, color = cs.outlineVariant)
                 SettingSwitchRow(
+                    title = "停稳自动连译（条漫省手）",
+                    subtitle = "滑动停稳约 0.8–1.5 秒自动翻译新画面（默认关闭）",
+                    checked = settings.autoTranslateOnScroll,
+                    onCheckedChange = { v -> onUpdate { it.copy(autoTranslateOnScroll = v) } }
+                )
+                HorizontalDivider(thickness = 0.5.dp, color = cs.outlineVariant)
+                SettingSwitchRow(
+                    title = "悬浮球闲置半透明",
+                    subtitle = "3.5 秒未操作自动淡出至 42%，减少遮挡",
+                    checked = settings.dimIdleBall,
+                    onCheckedChange = { v -> onUpdate { it.copy(dimIdleBall = v) } }
+                )
+                HorizontalDivider(thickness = 0.5.dp, color = cs.outlineVariant)
+                SettingSwitchRow(
                     title = "翻页后自动清除旧译文",
-                    subtitle = "已加入 3.2 秒阅读保护期与叠加后基准重采",
+                    subtitle = "零拷贝亮度检测 + 3.2 秒阅读保护期",
                     checked = settings.autoClearOnScroll,
                     onCheckedChange = { v -> onUpdate { it.copy(autoClearOnScroll = v) } }
                 )

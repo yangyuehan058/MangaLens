@@ -7,6 +7,7 @@ import android.util.Log
 import com.mangalens.app.core.AppSettings
 import com.mangalens.app.core.BitmapUtils
 import com.mangalens.app.core.ContextPair
+import com.mangalens.app.core.DeviceProfiler
 import com.mangalens.app.core.Lang
 import com.mangalens.app.core.OcrItem
 import com.mangalens.app.core.PipelineResult
@@ -61,6 +62,7 @@ class MangaPipeline(
             (settings.comicMode.ordinal.toLong() shl 32) xor
             (settings.translationStyle.ordinal.toLong() shl 40) xor
             settings.customStyleNote.hashCode().toLong() xor
+            settings.glossary.hashCode().toLong() xor
             settings.activeLlmModelId.hashCode().toLong()
 
         if (useCache) {
@@ -71,7 +73,7 @@ class MangaPipeline(
         }
 
         // Step 1: Detect bubbles & text regions
-        onProgress?.invoke("正在定位气泡…")
+        onProgress?.invoke("1/3 定位气泡…")
         val detStart = SystemClock.elapsedRealtime()
         val rawRegions = detector.detect(bitmap)
         val orderedBubbles = ReadingOrderSorter.buildOrderedBubbles(
@@ -90,13 +92,14 @@ class MangaPipeline(
         }
 
         // Step 2: OCR per detected text box (with AUTO script detection)
-        onProgress?.invoke("识别文字 (${orderedBubbles.size} 处)…")
+        onProgress?.invoke("2/3 识别文字 (${orderedBubbles.size} 处)…")
         val ocrStart = SystemClock.elapsedRealtime()
         val ocrItems = mutableListOf<OcrItem>()
         for (bubble in orderedBubbles) {
             val item = ocrEngine.recognizeBubble(bitmap, bubble, settings.sourceLang, settings.comicMode)
-            if (item.text.isNotBlank()) {
-                ocrItems.add(item)
+            val cleanedText = normalizeOcrForTranslation(item.text)
+            if (cleanedText.isNotBlank()) {
+                ocrItems.add(item.copy(text = cleanedText))
             }
         }
         val ocrMs = SystemClock.elapsedRealtime() - ocrStart
@@ -136,10 +139,11 @@ class MangaPipeline(
             warning = "尚未安装本地翻译模型，请前往「模型」页下载或导入"
             ocrItems.forEach { translations[it.bubble.id] = it.text }
         } else {
-            onProgress?.invoke("加载 ${activeSpec.displayName}…")
+            onProgress?.invoke("3/3 加载 ${activeSpec.displayName}…")
+            val dynamicCtx = if (DeviceProfiler.inspect(context).totalRamMB >= 5500L) 1536 else 1024
             val loaded = LlamaBridge.ensureLoaded(
                 modelFile = modelFile,
-                nCtx = 1024,
+                nCtx = dynamicCtx,
                 nThreads = settings.llmThreads,
                 idleUnloadMinutes = settings.idleUnloadMinutes
             )
@@ -159,9 +163,9 @@ class MangaPipeline(
 
                 for ((ci, chunk) in chunks.withIndex()) {
                     val label = if (chunks.size > 1) {
-                        "译文中 (${ci + 1}/${chunks.size}) · ${settings.translationStyle.shortName}"
+                        "3/3 译文中 (${ci + 1}/${chunks.size}) · ${settings.translationStyle.shortName}"
                     } else {
-                        "译文中 (${chunk.size} 处) · ${settings.translationStyle.shortName}"
+                        "3/3 译文中 (${chunk.size} 处) · ${settings.translationStyle.shortName}"
                     }
                     onProgress?.invoke(label)
 
@@ -277,6 +281,17 @@ class MangaPipeline(
             resultCache[cacheKey] = result
         }
         result
+    }
+
+    private fun normalizeOcrForTranslation(raw: String): String {
+        return raw
+            .replace('\u3000', ' ')
+            .replace(Regex("[\\r\\n]+"), " ")
+            .replace(Regex("\\s{2,}"), " ")
+            .replace(Regex("\\.{4,}"), "...")
+            .replace(Regex("。{2,}"), "。")
+            .replace(Regex("^[|\\s_]+|[|\\s_]+$"), "")
+            .trim()
     }
 
     private fun buildRenderedList(

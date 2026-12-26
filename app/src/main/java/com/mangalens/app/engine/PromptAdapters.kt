@@ -36,7 +36,7 @@ object PromptAdapters {
                 numberedLines, style, customStyleNote, glossary, previousContext
             )
             else -> buildHyMt3Prompt(
-                numberedLines, sourceLang, targetLang, style, customStyleNote, glossary, previousContext, isZhTarget
+                adapterId, numberedLines, sourceLang, targetLang, style, customStyleNote, glossary, previousContext, isZhTarget
             )
         }
     }
@@ -81,6 +81,7 @@ object PromptAdapters {
      * combined with concise terminology and bilingual previous-page context pairs.
      */
     private fun buildHyMt3Prompt(
+        adapterId: String,
         numberedLines: String,
         sourceLang: Lang,
         targetLang: Lang,
@@ -105,7 +106,7 @@ object PromptAdapters {
                     appendLine("前文对照（仅作语境参考，勿重复输出）：")
                     previousContext.takeLast(4).forEach { appendLine("${it.source} => ${it.target}") }
                 }
-                appendLine("请将以下${srcZh}漫画对白逐条翻译为${targetLang.chineseName}。注意翻译的风格要严格符合【$styleDesc】，严格保留每行开头的[编号]格式，不要额外解释：")
+                appendLine("请将以下${srcZh}漫画对白逐条翻译为${targetLang.chineseName}。注意翻译的风格要严格符合【$styleDesc】，上下句语气连贯自然，严格保留每行开头的[编号]格式，不要额外解释：")
                 append(numberedLines)
             }
         } else {
@@ -119,11 +120,11 @@ object PromptAdapters {
                     appendLine("Previous dialogue (context only, do not output):")
                     previousContext.takeLast(4).forEach { appendLine("${it.source} => ${it.target}") }
                 }
-                appendLine("Please translate the following ${srcEn}comic dialogue into ${targetLang.englishName}. Note that the translation style must strictly conform to [$styleDesc]. Keep each [id] prefix, output only translations:")
+                appendLine("Please translate the following ${srcEn}comic dialogue into ${targetLang.englishName}. Note that the translation style must strictly conform to [$styleDesc] with cohesive dialogue flow. Keep each [id] prefix, output only translations:")
                 append(numberedLines)
             }
         }
-        return wrapByAdapter("hymt3_v1", user)
+        return wrapByAdapter(adapterId, user)
     }
 
     private fun buildQwen3Prompt(
