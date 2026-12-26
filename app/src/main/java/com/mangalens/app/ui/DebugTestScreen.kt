@@ -25,16 +25,24 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -42,6 +50,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
@@ -55,6 +64,8 @@ import com.mangalens.app.core.ComicMode
 import com.mangalens.app.core.PipelineResult
 import com.mangalens.app.engine.MangaPipeline
 import com.mangalens.app.service.BubbleOverlayView
+import com.mangalens.app.ui.components.SegmentedPillRow
+import com.mangalens.app.ui.components.StatusBadge
 import com.mangalens.app.ui.theme.SectionCard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -74,7 +85,7 @@ fun DebugTestScreen(
     var sampleBitmap by remember { mutableStateOf(generateSampleComic(settings.comicMode)) }
     var result by remember { mutableStateOf<PipelineResult?>(null) }
     var isRunning by remember { mutableStateOf(false) }
-    var statusText by remember { mutableStateOf("当前风格：${settings.translationStyle.displayName} · 选样张或相册图片测试本地翻译") }
+    var statusText by remember { mutableStateOf("当前风格：${settings.translationStyle.displayName} · 选样张或相册图片验证") }
     var showOverlay by remember { mutableStateOf(true) }
 
     val imagePicker = rememberLauncherForActivityResult(
@@ -98,31 +109,28 @@ fun DebugTestScreen(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 18.dp),
+            .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text("实测", style = ty.headlineLarge, modifier = Modifier.padding(top = 6.dp))
+        Text("实测", style = ty.headlineMedium, modifier = Modifier.padding(top = 6.dp))
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ComicMode.entries.forEach { mode ->
-                FilterChip(
-                    selected = settings.comicMode == mode,
-                    onClick = {
-                        onSwitchMode(mode)
-                        sampleBitmap = generateSampleComic(mode)
-                        result = null
-                    },
-                    label = { Text("${mode.shortName}样张", style = ty.labelMedium) }
-                )
+        SegmentedPillRow(
+            labels = ComicMode.entries.map { "${it.shortName}样张" },
+            selectedIndex = ComicMode.entries.indexOf(settings.comicMode),
+            onSelect = { idx ->
+                val mode = ComicMode.entries[idx]
+                onSwitchMode(mode)
+                sampleBitmap = generateSampleComic(mode)
+                result = null
             }
-        }
+        )
 
-        val aspect = (sampleBitmap.width.toFloat() / sampleBitmap.height.coerceAtLeast(1)).coerceIn(0.5f, 1.4f)
+        val aspect = (sampleBitmap.width.toFloat() / sampleBitmap.height.coerceAtLeast(1)).coerceIn(0.55f, 1.35f)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(aspect)
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(18.dp))
                 .background(cs.surfaceContainer)
         ) {
             Image(
@@ -138,15 +146,44 @@ fun DebugTestScreen(
                         view.sourceBitmapWidth = sampleBitmap.width
                         view.sourceBitmapHeight = sampleBitmap.height
                         view.layoutStyle = settings.layoutStyle
+                        view.freeTextStyle = settings.freeTextStyle
                         view.showBorderHint = settings.showOriginalBorderHint
                         view.bubbles = result!!.bubbles
                     },
                     modifier = Modifier.fillMaxSize()
                 )
             }
+            if (result != null && result!!.bubbles.isNotEmpty()) {
+                Surface(
+                    onClick = { showOverlay = !showOverlay },
+                    shape = CircleShape,
+                    color = androidx.compose.ui.graphics.Color(0xD91A1A18),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (showOverlay) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
+                            contentDescription = null,
+                            tint = androidx.compose.ui.graphics.Color(0xFFEAE7E1),
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = if (showOverlay) "看原图" else "看译文",
+                            style = ty.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = androidx.compose.ui.graphics.Color(0xFFEAE7E1)
+                        )
+                    }
+                }
+            }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
             Button(
                 onClick = {
                     if (isRunning) return@Button
@@ -167,37 +204,57 @@ fun DebugTestScreen(
                         showOverlay = true
                         isRunning = false
                         val t = r.timing
-                        statusText = r.warning
-                            ?: "完成 · 检测 ${t.detectMs}ms / OCR ${t.ocrMs}ms / 翻译 ${t.translateMs}ms · ${t.bubbleCount} 处"
+                        statusText = r.warning ?: "完成 · ${t.modelName}"
                     }
                 },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(46.dp),
                 enabled = !isRunning,
-                shape = RoundedCornerShape(12.dp)
+                shape = RoundedCornerShape(13.dp)
             ) {
                 if (isRunning) {
                     CircularProgressIndicator(
                         color = cs.onPrimary,
-                        modifier = Modifier.height(16.dp).width(16.dp),
+                        modifier = Modifier.size(16.dp),
                         strokeWidth = 2.dp
                     )
                     Spacer(Modifier.width(8.dp))
                     Text("翻译中")
                 } else {
+                    Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(5.dp))
                     Text("运行本地翻译")
                 }
             }
-            OutlinedButton(onClick = { imagePicker.launch("image/*") }, shape = RoundedCornerShape(12.dp)) {
+            OutlinedButton(
+                onClick = { imagePicker.launch("image/*") },
+                modifier = Modifier.height(46.dp),
+                shape = RoundedCornerShape(13.dp)
+            ) {
+                Icon(Icons.Outlined.Image, contentDescription = null, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(5.dp))
                 Text("选图")
-            }
-            if (result != null) {
-                OutlinedButton(onClick = { showOverlay = !showOverlay }, shape = RoundedCornerShape(12.dp)) {
-                    Text(if (showOverlay) "原图" else "译文")
-                }
             }
         }
 
+        // Compact timing dashboard card
         SectionCard(contentPadding = 14.dp) {
+            val timing = result?.timing
+            if (timing != null && timing.totalMs > 0) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    TimingStat("检测", "${timing.detectMs}ms")
+                    TimingStat("OCR", "${timing.ocrMs}ms")
+                    TimingStat("翻译", "${timing.translateMs}ms")
+                    TimingStat("总计", String.format("%.1fs", timing.totalMs / 1000f))
+                }
+                Spacer(Modifier.height(8.dp))
+                HorizontalDivider(thickness = 0.5.dp, color = cs.outlineVariant)
+                Spacer(Modifier.height(6.dp))
+            }
             Text(statusText, style = ty.bodySmall, color = cs.onSurfaceVariant)
         }
 
@@ -205,25 +262,41 @@ fun DebugTestScreen(
             SectionCard {
                 result!!.bubbles.forEachIndexed { idx, b ->
                     Column(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 15.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Text(
-                            "#${b.id} · OCR ${(b.ocrConfidence * 100).toInt()}% · ${if (b.isFreeText) "自由文字" else "气泡"}",
-                            style = ty.labelSmall,
-                            color = cs.onSurfaceVariant
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            StatusBadge("#${b.id}", cs.primaryContainer, cs.onPrimaryContainer)
+                            Text(
+                                "OCR ${(b.ocrConfidence * 100).toInt()}% · ${if (b.isFreeText) "自由文字" else "气泡"}",
+                                style = ty.labelSmall,
+                                color = cs.onSurfaceVariant
+                            )
+                        }
                         Text(b.sourceText, style = ty.bodySmall, color = cs.onSurfaceVariant)
                         Text(b.translatedText, style = ty.bodyMedium.copy(fontWeight = FontWeight.Medium))
                     }
                     if (idx < result!!.bubbles.lastIndex) {
-                        HorizontalDivider(Modifier.padding(horizontal = 16.dp), 0.5.dp, cs.outlineVariant)
+                        HorizontalDivider(Modifier.padding(horizontal = 15.dp), 0.5.dp, cs.outlineVariant)
                     }
                 }
             }
         }
 
         Spacer(Modifier.height(92.dp))
+    }
+}
+
+@Composable
+private fun TimingStat(label: String, value: String) {
+    Column(horizontalAlignment = Alignment.Start) {
+        Text(value, style = MaterialTheme.typography.titleSmall)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

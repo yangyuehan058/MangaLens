@@ -179,6 +179,10 @@ class MainActivity : ComponentActivity() {
                                             },
                                             onStopCapture = { ScreenCaptureService.stop(this@MainActivity) },
                                             onSwitchMode = { app.settingsStore.switchComicMode(it) },
+                                            onSwitchSeries = { id ->
+                                                app.settingsStore.switchSeriesProfile(id)
+                                                Toast.makeText(this@MainActivity, "已切换作品预设", Toast.LENGTH_SHORT).show()
+                                            },
                                             onChangeStyle = { st -> app.settingsStore.update { it.copy(translationStyle = st) } },
                                             onChangeSourceLang = { l -> app.settingsStore.update { it.copy(sourceLang = l) } },
                                             onChangeTargetLang = { l -> app.settingsStore.update { it.copy(targetLang = l) } },

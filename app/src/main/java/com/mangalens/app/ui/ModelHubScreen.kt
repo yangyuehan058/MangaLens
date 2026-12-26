@@ -3,6 +3,7 @@ package com.mangalens.app.ui
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,9 +18,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CloudQueue
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material3.Button
@@ -29,7 +34,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -37,7 +41,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mangalens.app.core.DeviceProfile
 import com.mangalens.app.core.DeviceProfiler
@@ -45,9 +48,17 @@ import com.mangalens.app.core.DownloadRoute
 import com.mangalens.app.core.FitLevel
 import com.mangalens.app.core.ModelSpec
 import com.mangalens.app.modelhub.DownloadTaskState
+import com.mangalens.app.ui.components.LeadingIconBox
+import com.mangalens.app.ui.components.SectionHeader
+import com.mangalens.app.ui.components.SegmentedPillRow
+import com.mangalens.app.ui.components.StatusBadge
 import com.mangalens.app.ui.theme.SectionCard
+import com.mangalens.app.ui.theme.StatusOkBgDark
+import com.mangalens.app.ui.theme.StatusOkBgLight
 import com.mangalens.app.ui.theme.StatusOkDark
 import com.mangalens.app.ui.theme.StatusOkLight
+import com.mangalens.app.ui.theme.StatusWarnBgDark
+import com.mangalens.app.ui.theme.StatusWarnBgLight
 import com.mangalens.app.ui.theme.StatusWarnDark
 import com.mangalens.app.ui.theme.StatusWarnLight
 
@@ -78,23 +89,29 @@ fun ModelHubScreen(
 
     val llms = catalog.filter { it.category == "translation_llm" }
     val ocrPacks = catalog.filter { it.category == "ocr_pack" }
+    val installedMb = installedStorageBytes / (1024f * 1024f)
+    val totalSpacePoolMb = (installedMb + deviceProfile.freeStorageMB).coerceAtLeast(1f)
+    val usageRatio = (installedMb / totalSpacePoolMb).coerceIn(0f, 1f)
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 20.dp, vertical = 18.dp),
+            .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("模型", style = ty.headlineLarge)
+                Text("模型", style = ty.headlineMedium)
                 OutlinedButton(
                     onClick = { filePicker.launch(arrayOf("*/*")) },
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(0.8.dp, cs.outlineVariant)
                 ) {
                     Icon(Icons.Outlined.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
@@ -102,16 +119,32 @@ fun ModelHubScreen(
                 }
             }
             Spacer(Modifier.height(14.dp))
-            SectionCard(contentPadding = 14.dp) {
+            SectionCard(contentPadding = 16.dp) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    MetricItem("内存", String.format("%.1f GB", deviceProfile.totalRamMB / 1024.0))
+                    MetricItem("运行内存", String.format("%.1f GB", deviceProfile.totalRamMB / 1024.0))
                     MetricItem("可用空间", String.format("%.1f GB", deviceProfile.freeStorageMB / 1024.0))
-                    MetricItem("已占用", formatSize(installedStorageBytes))
-                    MetricItem("架构", deviceProfile.primaryAbi)
+                    MetricItem("已装模型", formatSize(installedStorageBytes))
+                    MetricItem("指令集", deviceProfile.primaryAbi)
                 }
+                Spacer(Modifier.height(12.dp))
+                LinearProgressIndicator(
+                    progress = { usageRatio },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(4.dp)),
+                    color = cs.primary,
+                    trackColor = cs.surfaceContainerHigh
+                )
+                Spacer(Modifier.height(5.dp))
+                Text(
+                    "本机模型占用约 ${formatSize(installedStorageBytes)} · 共用单一 llama.cpp 底座",
+                    style = ty.labelSmall,
+                    color = cs.onSurfaceVariant
+                )
             }
         }
 
@@ -126,12 +159,7 @@ fun ModelHubScreen(
         }
 
         item {
-            Text(
-                "翻译模型 (GGUF)",
-                style = ty.labelMedium,
-                color = cs.primary,
-                modifier = Modifier.padding(start = 4.dp)
-            )
+            SectionHeader("翻译模型 (GGUF)", icon = Icons.Outlined.Memory)
         }
 
         item {
@@ -149,20 +177,15 @@ fun ModelHubScreen(
                         onUninstall = { onUninstall(spec) }
                     )
                     if (idx < llms.lastIndex) {
-                        HorizontalDivider(Modifier.padding(horizontal = 16.dp), 0.5.dp, cs.outlineVariant)
+                        HorizontalDivider(Modifier.padding(start = 62.dp, end = 16.dp), 0.5.dp, cs.outlineVariant)
                     }
                 }
             }
         }
 
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    "OCR 识别包 (ONNX)",
-                    style = ty.labelMedium,
-                    color = cs.primary,
-                    modifier = Modifier.padding(start = 4.dp)
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                SectionHeader("OCR 识别包 (ONNX)", icon = Icons.Outlined.DocumentScanner)
                 Text(
                     "气泡检测与多语 / 日 / 中 / 韩 / 英识别已内置，法西语支持魔搭国内直连下载。",
                     style = ty.bodySmall,
@@ -187,7 +210,7 @@ fun ModelHubScreen(
                         onUninstall = { onUninstall(spec) }
                     )
                     if (idx < ocrPacks.lastIndex) {
-                        HorizontalDivider(Modifier.padding(horizontal = 16.dp), 0.5.dp, cs.outlineVariant)
+                        HorizontalDivider(Modifier.padding(start = 62.dp, end = 16.dp), 0.5.dp, cs.outlineVariant)
                     }
                 }
             }
@@ -207,9 +230,7 @@ private fun DownloadRouteCard(
 ) {
     val cs = MaterialTheme.colorScheme
     val ty = MaterialTheme.typography
-    val isDark = cs.background.red < 0.3f
-    val okColor = if (isDark) StatusOkDark else StatusOkLight
-    val warnColor = if (isDark) StatusWarnDark else StatusWarnLight
+    val routes = DownloadRoute.entries
 
     SectionCard(contentPadding = 14.dp) {
         Row(
@@ -217,14 +238,24 @@ private fun DownloadRouteCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("下载线路", style = ty.titleSmall)
-                Text(
-                    selected.description,
-                    style = ty.labelSmall,
-                    color = cs.onSurfaceVariant,
-                    maxLines = 2
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                LeadingIconBox(
+                    icon = Icons.Outlined.CloudQueue,
+                    containerColor = cs.primaryContainer,
+                    contentColor = cs.onPrimaryContainer,
+                    size = 32.dp,
+                    cornerRadius = 9.dp
                 )
+                Spacer(Modifier.width(10.dp))
+                Column {
+                    Text("下载线路", style = ty.titleSmall)
+                    Text(
+                        selected.description,
+                        style = ty.labelSmall,
+                        color = cs.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
             }
             TextButton(onClick = onProbe, enabled = !isProbing) {
                 Icon(Icons.Outlined.Speed, contentDescription = null, modifier = Modifier.size(15.dp))
@@ -235,46 +266,16 @@ private fun DownloadRouteCard(
 
         Spacer(Modifier.height(10.dp))
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            DownloadRoute.entries.forEach { route ->
-                val isSel = route == selected
-                val lat = latencies[route]
-                Surface(
-                    onClick = { onSelect(route) },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (isSel) cs.primaryContainer else cs.surfaceContainerHigh,
-                    border = if (isSel) BorderStroke(1.dp, cs.primary.copy(alpha = 0.5f)) else null
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            route.shortName,
-                            style = ty.labelSmall.copy(
-                                fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Normal
-                            ),
-                            color = if (isSel) cs.onPrimaryContainer else cs.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (route != DownloadRoute.AUTO && lat != null) {
-                            Text(
-                                if (lat >= 0) "${lat}ms" else "超时",
-                                style = ty.labelSmall,
-                                color = if (lat >= 0) okColor else warnColor,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
-            }
-        }
+        SegmentedPillRow(
+            labels = routes.map { it.shortName },
+            subLabels = routes.map { route ->
+                if (route == DownloadRoute.AUTO) null
+                else latencies[route]?.let { ms -> if (ms >= 0) "${ms}ms" else "超时" }
+            },
+            selectedIndex = routes.indexOf(selected),
+            onSelect = { onSelect(routes[it]) },
+            height = if (latencies.isNotEmpty()) 48.dp else 40.dp
+        )
     }
 }
 
@@ -302,123 +303,123 @@ private fun ModelRow(
     val ty = MaterialTheme.typography
     val isDark = cs.background.red < 0.3f
     val okColor = if (isDark) StatusOkDark else StatusOkLight
+    val okBg = if (isDark) StatusOkBgDark else StatusOkBgLight
     val warnColor = if (isDark) StatusWarnDark else StatusWarnLight
+    val warnBg = if (isDark) StatusWarnBgDark else StatusWarnBgLight
+
+    val badgeText = when {
+        spec.comingSoon -> "即将支持"
+        spec.isBuiltin -> "已内置"
+        isActive -> "使用中"
+        else -> fit.label
+    }
+    val (badgeBg, badgeFg) = when {
+        spec.comingSoon -> cs.surfaceContainerHigh to cs.onSurfaceVariant
+        spec.isBuiltin || isActive -> okBg to okColor
+        fit == FitLevel.RECOMMENDED || fit == FitLevel.SMOOTH -> okBg to okColor
+        else -> warnBg to warnColor
+    }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+            .animateContentSize()
+            .padding(horizontal = 14.dp, vertical = 13.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            verticalAlignment = Alignment.Top
         ) {
-            Text(spec.displayName, style = ty.titleSmall, modifier = Modifier.weight(1f))
-            Text(
-                text = when {
-                    spec.comingSoon -> spec.badge.ifBlank { "即将支持" }
-                    spec.isBuiltin -> spec.badge.ifBlank { "已内置" }
-                    else -> listOfNotNull(spec.badge.takeIf { it.isNotBlank() }, fit.label).joinToString(" · ")
-                },
-                style = ty.labelSmall,
-                color = when {
-                    spec.comingSoon -> cs.onSurfaceVariant
-                    spec.isBuiltin -> okColor
-                    fit == FitLevel.RECOMMENDED || fit == FitLevel.SMOOTH -> okColor
-                    else -> warnColor
-                }
+            LeadingIconBox(
+                icon = if (spec.category == "translation_llm") Icons.Outlined.AutoAwesome else Icons.Outlined.DocumentScanner,
+                containerColor = if (isActive || spec.isBuiltin) okBg else cs.surfaceContainerHigh,
+                contentColor = if (isActive || spec.isBuiltin) okColor else cs.primary,
+                size = 36.dp,
+                cornerRadius = 11.dp
             )
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(spec.displayName, style = ty.titleSmall, modifier = Modifier.weight(1f))
+                    StatusBadge(badgeText, badgeBg, badgeFg)
+                }
+                Text(spec.description, style = ty.bodySmall, color = cs.onSurfaceVariant)
+                Text(
+                    "${formatSize(spec.sizeBytes)} · ${spec.quantization}" +
+                        if (spec.badge.isNotBlank() && !spec.isBuiltin && !spec.comingSoon) " · ${spec.badge}" else "",
+                    style = ty.labelSmall,
+                    color = cs.onSurfaceVariant
+                )
+            }
         }
-
-        Text(spec.description, style = ty.bodySmall, color = cs.onSurfaceVariant)
-        Text(
-            "${formatSize(spec.sizeBytes)} · ${spec.quantization} · ${spec.license}",
-            style = ty.labelSmall,
-            color = cs.onSurfaceVariant
-        )
 
         if (task != null && (task.status == DownloadTaskState.Status.DOWNLOADING || task.status == DownloadTaskState.Status.VERIFYING)) {
-            LinearProgressIndicator(
-                progress = { task.progress },
-                modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(4.dp))
-            )
-            Text(
-                "${task.activeSourceName} · ${(task.progress * 100).toInt()}%" +
-                    if (task.speedBytesPerSec > 0) " · ${formatSize(task.speedBytesPerSec)}/s" else "",
-                style = ty.labelSmall,
-                color = cs.onSurfaceVariant
-            )
+            Column(modifier = Modifier.padding(start = 48.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                LinearProgressIndicator(
+                    progress = { task.progress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                )
+                Text(
+                    "${task.activeSourceName} · ${(task.progress * 100).toInt()}%" +
+                        if (task.speedBytesPerSec > 0) " · ${formatSize(task.speedBytesPerSec)}/s" else "",
+                    style = ty.labelSmall,
+                    color = cs.onSurfaceVariant
+                )
+            }
         } else if (task?.status == DownloadTaskState.Status.FAILED) {
-            Text("下载失败：${task.message}", style = ty.labelSmall, color = warnColor)
+            Text(
+                "下载失败：${task.message}",
+                style = ty.labelSmall,
+                color = warnColor,
+                modifier = Modifier.padding(start = 48.dp)
+            )
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (spec.comingSoon) {
-                Text(
-                    "即将支持",
-                    style = ty.labelMedium,
-                    color = cs.onSurfaceVariant,
-                    modifier = Modifier.padding(end = 6.dp)
-                )
-            } else if (spec.isBuiltin) {
-                Text(
-                    "随包内置",
-                    style = ty.labelMedium,
-                    color = okColor,
-                    modifier = Modifier.padding(end = 6.dp)
-                )
-            } else if (installed) {
-                if (spec.category == "translation_llm") {
-                    if (isActive) {
-                        Text(
-                            "使用中",
-                            style = ty.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = okColor,
-                            modifier = Modifier.padding(end = 8.dp)
-                        )
-                    } else {
+        if (!spec.comingSoon && !spec.isBuiltin) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (installed) {
+                    if (spec.category == "translation_llm" && !isActive) {
                         TextButton(onClick = onActivate) { Text("设为默认") }
                     }
+                    IconButton(onClick = onUninstall, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            Icons.Outlined.DeleteOutline,
+                            contentDescription = "卸载",
+                            tint = cs.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                } else if (task?.status == DownloadTaskState.Status.DOWNLOADING) {
+                    OutlinedButton(onClick = onPause, shape = RoundedCornerShape(10.dp)) {
+                        Icon(Icons.Outlined.Pause, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("暂停", style = ty.labelMedium)
+                    }
                 } else {
-                    Text(
-                        "已安装",
-                        style = ty.labelMedium,
-                        color = okColor,
-                        modifier = Modifier.padding(end = 8.dp)
-                    )
-                }
-                IconButton(onClick = onUninstall, modifier = Modifier.size(36.dp)) {
-                    Icon(
-                        Icons.Outlined.DeleteOutline,
-                        contentDescription = "卸载",
-                        tint = cs.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            } else if (task?.status == DownloadTaskState.Status.DOWNLOADING) {
-                OutlinedButton(onClick = onPause, shape = RoundedCornerShape(10.dp)) {
-                    Icon(Icons.Outlined.Pause, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("暂停", style = ty.labelMedium)
-                }
-            } else {
-                Button(onClick = onDownload, shape = RoundedCornerShape(10.dp)) {
-                    Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        when (task?.status) {
-                            DownloadTaskState.Status.PAUSED -> "继续"
-                            DownloadTaskState.Status.FAILED -> "重试"
-                            else -> "下载"
-                        },
-                        style = ty.labelMedium
-                    )
+                    Button(onClick = onDownload, shape = RoundedCornerShape(10.dp)) {
+                        Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            when (task?.status) {
+                                DownloadTaskState.Status.PAUSED -> "继续"
+                                DownloadTaskState.Status.FAILED -> "重试"
+                                else -> "下载"
+                            },
+                            style = ty.labelMedium
+                        )
+                    }
                 }
             }
         }

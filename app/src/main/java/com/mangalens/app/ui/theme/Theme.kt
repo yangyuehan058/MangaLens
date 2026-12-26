@@ -48,8 +48,12 @@ private val MistBlueOnContainer = Color(0xFFDCE7F7)
 
 val StatusOkLight = Color(0xFF2A6F4E)
 val StatusOkDark = Color(0xFF7AC69E)
+val StatusOkBgLight = Color(0xFFDCEEE4)
+val StatusOkBgDark = Color(0xFF1F382B)
 val StatusWarnLight = Color(0xFF9A6700)
 val StatusWarnDark = Color(0xFFE2B761)
+val StatusWarnBgLight = Color(0xFFF6EBD0)
+val StatusWarnBgDark = Color(0xFF3A301A)
 val StatusDangerLight = Color(0xFFB33A3A)
 val StatusDangerDark = Color(0xFFE58B8B)
 
@@ -144,6 +148,7 @@ fun SectionCard(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 18.dp,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    bordered: Boolean = true,
     contentPadding: Dp = 0.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -151,7 +156,10 @@ fun SectionCard(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(cornerRadius),
         color = containerColor,
-        tonalElevation = 0.dp
+        tonalElevation = 0.dp,
+        border = if (bordered) {
+            androidx.compose.foundation.BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f))
+        } else null
     ) {
         Column(
             modifier = Modifier

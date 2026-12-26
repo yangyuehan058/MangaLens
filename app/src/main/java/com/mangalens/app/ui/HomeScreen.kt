@@ -1,7 +1,11 @@
 package com.mangalens.app.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -14,26 +18,45 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.DocumentScanner
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mangalens.app.core.AppSettings
 import com.mangalens.app.core.ComicMode
@@ -41,11 +64,21 @@ import com.mangalens.app.core.Lang
 import com.mangalens.app.core.ModelSpec
 import com.mangalens.app.core.TranslationStyle
 import com.mangalens.app.ui.components.BrandMark
+import com.mangalens.app.ui.components.LeadingIconBox
+import com.mangalens.app.ui.components.SectionHeader
+import com.mangalens.app.ui.components.SegmentedPillRow
+import com.mangalens.app.ui.components.StatusBadge
 import com.mangalens.app.ui.theme.SectionCard
+import com.mangalens.app.ui.theme.StatusOkBgDark
+import com.mangalens.app.ui.theme.StatusOkBgLight
 import com.mangalens.app.ui.theme.StatusOkDark
 import com.mangalens.app.ui.theme.StatusOkLight
+import com.mangalens.app.ui.theme.StatusWarnBgDark
+import com.mangalens.app.ui.theme.StatusWarnBgLight
+import com.mangalens.app.ui.theme.StatusWarnDark
+import com.mangalens.app.ui.theme.StatusWarnLight
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     settings: AppSettings,
@@ -56,6 +89,7 @@ fun HomeScreen(
     onStartCapture: () -> Unit,
     onStopCapture: () -> Unit,
     onSwitchMode: (ComicMode) -> Unit,
+    onSwitchSeries: (String) -> Unit = {},
     onChangeStyle: (TranslationStyle) -> Unit,
     onChangeSourceLang: (Lang) -> Unit,
     onChangeTargetLang: (Lang) -> Unit,
@@ -64,59 +98,131 @@ fun HomeScreen(
 ) {
     val cs = MaterialTheme.colorScheme
     val ty = MaterialTheme.typography
+    val haptics = LocalHapticFeedback.current
     val isDark = cs.background.red < 0.3f
     val okColor = if (isDark) StatusOkDark else StatusOkLight
+    val okBg = if (isDark) StatusOkBgDark else StatusOkBgLight
+    val warnColor = if (isDark) StatusWarnDark else StatusWarnLight
+    val warnBg = if (isDark) StatusWarnBgDark else StatusWarnBgLight
+
+    var showLangSheet by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp)
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        // Editorial header (Mihon / ReadYou style) with compact brand mark
+        // Editorial header with subtle live dot badge
         Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 BrandMark(size = 30.dp)
                 Spacer(Modifier.width(10.dp))
-                Text("漫译", style = ty.headlineLarge)
+                Column {
+                    Text("漫译", style = ty.headlineMedium)
+                }
             }
-            Text(
-                text = if (isServiceRunning) "悬浮球已开启" else "待命",
-                style = ty.labelMedium,
-                color = if (isServiceRunning) okColor else cs.onSurfaceVariant
-            )
+            Surface(
+                shape = CircleShape,
+                color = if (isServiceRunning) okBg else cs.surfaceContainer
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(if (isServiceRunning) okColor else cs.outline)
+                    )
+                    Text(
+                        text = if (isServiceRunning) "悬浮球运行中" else "待命",
+                        style = ty.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (isServiceRunning) okColor else cs.onSurfaceVariant
+                    )
+                }
+            }
         }
 
-        // Primary action block
+        // Primary Hero Card (thumb-friendly CTA + one-tap language pair pill)
         SectionCard(
             containerColor = cs.surfaceContainerLow,
-            contentPadding = 18.dp
+            contentPadding = 16.dp
         ) {
-            Text(
-                text = "${settings.sourceLang.displayName}  →  ${settings.targetLang.displayName}",
-                style = ty.titleLarge
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "${settings.activeSeriesProfile.name} · ${settings.comicMode.shortName} · ${settings.translationStyle.displayName} · ${activeModel?.displayName ?: "未安装模型"}",
-                style = ty.bodySmall,
-                color = cs.onSurfaceVariant
-            )
-            Spacer(Modifier.height(16.dp))
+            Surface(
+                onClick = { showLangSheet = true },
+                shape = RoundedCornerShape(12.dp),
+                color = cs.surfaceContainerLowest,
+                border = BorderStroke(0.6.dp, cs.outlineVariant.copy(alpha = 0.8f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("翻译方向（点此切换）", style = ty.labelSmall, color = cs.onSurfaceVariant)
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "${settings.sourceLang.displayName}  →  ${settings.targetLang.displayName}",
+                            style = ty.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    LeadingIconBox(
+                        icon = Icons.Outlined.SwapHoriz,
+                        containerColor = cs.primaryContainer,
+                        contentColor = cs.onPrimaryContainer,
+                        size = 34.dp,
+                        cornerRadius = 10.dp
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${settings.activeSeriesProfile.name} · ${settings.translationStyle.shortName} · ${activeModel?.displayName ?: "未安装模型"}",
+                    style = ty.bodySmall,
+                    color = cs.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Spacer(Modifier.height(14.dp))
+
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 Button(
                     onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         if (isServiceRunning) onStopCapture()
                         else if (!hasOverlayPermission) onRequestOverlayPermission()
                         else onStartCapture()
                     },
-                    modifier = Modifier.weight(1f).height(46.dp),
-                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp),
+                    shape = RoundedCornerShape(13.dp),
                     colors = if (isServiceRunning) {
                         ButtonDefaults.buttonColors(containerColor = cs.error, contentColor = cs.onError)
                     } else {
@@ -126,7 +232,7 @@ fun HomeScreen(
                     Icon(
                         imageVector = if (isServiceRunning) Icons.Outlined.Stop else Icons.Outlined.PlayArrow,
                         contentDescription = null,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(19.dp)
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
@@ -135,151 +241,261 @@ fun HomeScreen(
                             !hasOverlayPermission -> "授权悬浮窗"
                             else -> "启动悬浮球"
                         },
-                        style = ty.labelLarge
+                        style = ty.labelLarge.copy(fontWeight = FontWeight.SemiBold)
                     )
                 }
                 OutlinedButton(
                     onClick = onGoTestPage,
-                    modifier = Modifier.height(46.dp),
-                    shape = RoundedCornerShape(12.dp)
+                    modifier = Modifier.height(48.dp),
+                    shape = RoundedCornerShape(13.dp),
+                    border = BorderStroke(0.8.dp, cs.outlineVariant)
                 ) {
-                    Text("样张实测")
+                    Icon(Icons.Outlined.Science, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("实测")
                 }
             }
         }
 
-        // Genre / Tone style selector (key feature for lively manhwa localization!)
+        // Reading Order & Quick Series Switcher
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("翻译风格", style = ty.labelMedium, color = cs.primary, modifier = Modifier.padding(start = 4.dp))
-            SectionCard(contentPadding = 14.dp) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    TranslationStyle.entries.forEach { st ->
-                        FilterChip(
-                            selected = settings.translationStyle == st,
-                            onClick = { onChangeStyle(st) },
-                            label = { Text(st.displayName, style = ty.labelMedium) }
-                        )
+            SectionHeader("阅读序与作品", icon = Icons.Outlined.MenuBook)
+            SectionCard(contentPadding = 12.dp) {
+                SegmentedPillRow(
+                    labels = ComicMode.entries.map { it.shortName },
+                    selectedIndex = ComicMode.entries.indexOf(settings.comicMode),
+                    onSelect = { onSwitchMode(ComicMode.entries[it]) },
+                    height = 40.dp
+                )
+                if (settings.seriesProfiles.size > 1) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("作品：", style = ty.labelSmall, color = cs.onSurfaceVariant)
+                        settings.seriesProfiles.forEach { profile ->
+                            val isSel = profile.id == settings.activeSeriesId
+                            Surface(
+                                onClick = { onSwitchSeries(profile.id) },
+                                shape = CircleShape,
+                                color = if (isSel) cs.primaryContainer else cs.surfaceContainerHigh
+                            ) {
+                                Text(
+                                    text = profile.name,
+                                    style = ty.labelSmall.copy(
+                                        fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Normal
+                                    ),
+                                    color = if (isSel) cs.onPrimaryContainer else cs.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
                     }
                 }
-                Spacer(Modifier.height(6.dp))
+            }
+        }
+
+        // Uniform 3x2 Translation Style Grid
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionHeader("翻译风格", icon = Icons.Outlined.AutoAwesome)
+            SectionCard(contentPadding = 12.dp) {
+                val styles = TranslationStyle.entries
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    styles.chunked(3).forEach { rowItems ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            rowItems.forEach { st ->
+                                val selected = settings.translationStyle == st
+                                Surface(
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onChangeStyle(st)
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(11.dp),
+                                    color = if (selected) cs.primaryContainer else cs.surfaceContainerLowest,
+                                    border = BorderStroke(
+                                        if (selected) 1.dp else 0.6.dp,
+                                        if (selected) cs.primary.copy(alpha = 0.6f) else cs.outlineVariant.copy(alpha = 0.6f)
+                                    )
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = st.shortName,
+                                            style = ty.labelMedium.copy(
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                            ),
+                                            color = if (selected) cs.onPrimaryContainer else cs.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(9.dp))
                 Text(
                     settings.translationStyle.description,
                     style = ty.bodySmall,
-                    color = cs.onSurfaceVariant
+                    color = cs.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 2.dp)
                 )
             }
         }
 
-        // Language & Comic mode
+        // Grouped Environment Checklist (Mihon / ReadYou style)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("版式与语言", style = ty.labelMedium, color = cs.primary, modifier = Modifier.padding(start = 4.dp))
-            SectionCard(contentPadding = 14.dp) {
-                Text("漫画阅读序", style = ty.labelMedium, color = cs.onSurfaceVariant)
-                Spacer(Modifier.height(4.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ComicMode.entries.forEach { mode ->
-                        FilterChip(
-                            selected = settings.comicMode == mode,
-                            onClick = { onSwitchMode(mode) },
-                            label = { Text(mode.shortName, style = ty.labelMedium) }
-                        )
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-                Text("源语言", style = ty.labelMedium, color = cs.onSurfaceVariant)
-                Spacer(Modifier.height(4.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(Lang.AUTO, Lang.KO, Lang.JA, Lang.EN, Lang.FR, Lang.ES, Lang.ZH_HANS).forEach { lang ->
-                        FilterChip(
-                            selected = settings.sourceLang == lang,
-                            onClick = { onChangeSourceLang(lang) },
-                            label = { Text(lang.displayName, style = ty.labelMedium) }
-                        )
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-                Text("目标语言", style = ty.labelMedium, color = cs.onSurfaceVariant)
-                Spacer(Modifier.height(4.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(Lang.ZH_HANS, Lang.ZH_HANT, Lang.EN, Lang.JA, Lang.KO, Lang.FR, Lang.ES).forEach { lang ->
-                        FilterChip(
-                            selected = settings.targetLang == lang,
-                            onClick = { onChangeTargetLang(lang) },
-                            label = { Text(lang.displayName, style = ty.labelMedium) }
-                        )
-                    }
-                }
-            }
-        }
-
-        // System status list (clean settings-style rows)
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("环境与模型", style = ty.labelMedium, color = cs.primary, modifier = Modifier.padding(start = 4.dp))
+            SectionHeader("运行环境", icon = Icons.Outlined.VerifiedUser)
             SectionCard {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { onGoModelHub() }
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .padding(horizontal = 14.dp, vertical = 13.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    LeadingIconBox(
+                        icon = Icons.Outlined.Memory,
+                        containerColor = if (activeModel != null) okBg else warnBg,
+                        contentColor = if (activeModel != null) okColor else warnColor
+                    )
+                    Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text("离线翻译模型", style = ty.titleSmall)
                         Text(
-                            activeModel?.let { "${it.displayName} · ${it.quantization}" } ?: "未安装，点此下载或导入",
+                            activeModel?.let { "${it.displayName} · ${it.quantization}" } ?: "未安装，点此选择并下载",
                             style = ty.bodySmall,
-                            color = cs.onSurfaceVariant
+                            color = cs.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = cs.onSurfaceVariant)
+                    StatusBadge(
+                        text = if (activeModel != null) "就绪" else "去下载",
+                        containerColor = if (activeModel != null) okBg else warnBg,
+                        contentColor = if (activeModel != null) okColor else warnColor
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = cs.onSurfaceVariant, modifier = Modifier.size(18.dp))
                 }
-                HorizontalDivider(Modifier.padding(horizontal = 16.dp), 0.5.dp, cs.outlineVariant)
+                HorizontalDivider(Modifier.padding(start = 62.dp, end = 14.dp), 0.5.dp, cs.outlineVariant)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable(enabled = !hasOverlayPermission) { onRequestOverlayPermission() }
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .padding(horizontal = 14.dp, vertical = 13.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    LeadingIconBox(
+                        icon = Icons.Outlined.Layers,
+                        containerColor = if (hasOverlayPermission) okBg else warnBg,
+                        contentColor = if (hasOverlayPermission) okColor else warnColor
+                    )
+                    Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text("悬浮窗权限", style = ty.titleSmall)
                         Text(
-                            if (hasOverlayPermission) "已授权，双击悬浮球即可原地叠加翻译" else "点此前往系统设置开启",
+                            if (hasOverlayPermission) "双击悬浮球即可原地叠加翻译" else "点此前往系统设置开启",
                             style = ty.bodySmall,
                             color = cs.onSurfaceVariant
                         )
                     }
-                    Icon(
-                        imageVector = if (hasOverlayPermission) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
-                        contentDescription = null,
-                        tint = if (hasOverlayPermission) okColor else cs.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
+                    StatusBadge(
+                        text = if (hasOverlayPermission) "已授权" else "待开启",
+                        containerColor = if (hasOverlayPermission) okBg else warnBg,
+                        contentColor = if (hasOverlayPermission) okColor else warnColor
                     )
                 }
-                HorizontalDivider(Modifier.padding(horizontal = 16.dp), 0.5.dp, cs.outlineVariant)
+                HorizontalDivider(Modifier.padding(start = 62.dp, end = 14.dp), 0.5.dp, cs.outlineVariant)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .padding(horizontal = 14.dp, vertical = 13.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    LeadingIconBox(
+                        icon = Icons.Outlined.DocumentScanner,
+                        containerColor = okBg,
+                        contentColor = okColor
+                    )
+                    Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text("检测与多语 OCR 核心", style = ty.titleSmall)
                         Text(
-                            "已内置 · 支持韩 / 日 / 英 / 中",
+                            "已内置 · 覆盖韩 / 日 / 英 / 中",
                             style = ty.bodySmall,
                             color = cs.onSurfaceVariant
                         )
                     }
-                    Text("就绪", style = ty.labelMedium.copy(fontWeight = FontWeight.Medium), color = okColor)
+                    StatusBadge(text = "内置", containerColor = okBg, contentColor = okColor)
                 }
             }
         }
 
-        // Reserve breathing room above the floating capsule navigation bar
         Spacer(Modifier.height(92.dp))
+    }
+
+    if (showLangSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showLangSheet = false },
+            sheetState = sheetState,
+            containerColor = cs.surfaceContainerLow
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Text("选择翻译语言", style = ty.titleLarge)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("源语言", style = ty.labelMedium, color = cs.primary)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(Lang.AUTO, Lang.KO, Lang.JA, Lang.EN, Lang.FR, Lang.ES, Lang.ZH_HANS).forEach { lang ->
+                            FilterChip(
+                                selected = settings.sourceLang == lang,
+                                onClick = { onChangeSourceLang(lang) },
+                                label = { Text(lang.displayName, style = ty.labelMedium) }
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider(thickness = 0.5.dp, color = cs.outlineVariant)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("目标语言", style = ty.labelMedium, color = cs.primary)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(Lang.ZH_HANS, Lang.ZH_HANT, Lang.EN, Lang.JA, Lang.KO, Lang.FR, Lang.ES).forEach { lang ->
+                            FilterChip(
+                                selected = settings.targetLang == lang,
+                                onClick = {
+                                    onChangeTargetLang(lang)
+                                    showLangSheet = false
+                                },
+                                label = { Text(lang.displayName, style = ty.labelMedium) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }

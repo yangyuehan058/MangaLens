@@ -38,6 +38,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
@@ -60,22 +62,23 @@ fun FloatingCapsuleNavBar(
 ) {
     val cs = MaterialTheme.colorScheme
     val ty = MaterialTheme.typography
+    val haptics = LocalHapticFeedback.current
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 22.dp, vertical = 12.dp),
+            .padding(horizontal = 20.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(64.dp),
+                .height(62.dp),
             shape = CircleShape,
-            color = cs.surfaceContainerHigh,
-            shadowElevation = 10.dp,
-            border = BorderStroke(0.6.dp, cs.outlineVariant)
+            color = cs.surfaceContainerHigh.copy(alpha = 0.96f),
+            shadowElevation = 12.dp,
+            border = BorderStroke(0.7.dp, cs.outlineVariant.copy(alpha = 0.85f))
         ) {
             BoxWithConstraints(
                 modifier = Modifier
@@ -128,7 +131,12 @@ fun FloatingCapsuleNavBar(
                                 .clickable(
                                     interactionSource = interaction,
                                     indication = null
-                                ) { onSelect(idx) },
+                                ) {
+                                    if (!selected) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onSelect(idx)
+                                    }
+                                },
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {

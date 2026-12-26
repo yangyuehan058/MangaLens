@@ -1,5 +1,9 @@
 package com.mangalens.app.ui
 
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -10,14 +14,23 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.BatterySaver
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.FormatColorText
+import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -36,11 +49,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.mangalens.app.core.AppSettings
 import com.mangalens.app.core.FreeTextStyle
 import com.mangalens.app.core.LayoutStyle
 import com.mangalens.app.core.ThemeMode
+import com.mangalens.app.ui.components.LeadingIconBox
+import com.mangalens.app.ui.components.SectionHeader
+import com.mangalens.app.ui.components.SegmentedPillRow
+import com.mangalens.app.ui.components.StatusBadge
 import com.mangalens.app.ui.theme.SectionCard
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -56,41 +74,40 @@ fun SettingsScreen(
     onClearContext: () -> Unit,
     onReplayOnboarding: () -> Unit
 ) {
+    val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val ty = MaterialTheme.typography
     var srcInput by remember { mutableStateOf("") }
     var tgtInput by remember { mutableStateOf("") }
     var seriesInput by remember { mutableStateOf("") }
     val activeProfile = settings.activeSeriesProfile
+    val tempStops = listOf(0.0f, 0.22f, 0.42f)
+    val tempIndex = tempStops.indices.minByOrNull { kotlin.math.abs(settings.temperature - tempStops[it]) } ?: 1
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp)
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        Text("偏好", style = ty.headlineLarge, modifier = Modifier.padding(top = 6.dp))
+        Text("偏好", style = ty.headlineMedium, modifier = Modifier.padding(top = 6.dp))
 
         // Appearance
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("外观", style = ty.labelMedium, color = cs.primary, modifier = Modifier.padding(start = 4.dp))
-            SectionCard(contentPadding = 14.dp) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ThemeMode.entries.forEach { tm ->
-                        FilterChip(
-                            selected = settings.themeMode == tm,
-                            onClick = { onUpdate { it.copy(themeMode = tm) } },
-                            label = { Text(tm.displayName, style = ty.labelMedium) }
-                        )
-                    }
-                }
+            SectionHeader("外观", icon = Icons.Outlined.Palette)
+            SectionCard(contentPadding = 12.dp) {
+                SegmentedPillRow(
+                    labels = ThemeMode.entries.map { it.displayName },
+                    selectedIndex = ThemeMode.entries.indexOf(settings.themeMode),
+                    onSelect = { idx -> onUpdate { it.copy(themeMode = ThemeMode.entries[idx]) } }
+                )
             }
         }
 
         // Per-series character & context profiles
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("作品预设（独立术语与语境）", style = ty.labelMedium, color = cs.primary, modifier = Modifier.padding(start = 4.dp))
+            SectionHeader("作品预设（独立术语与语境）", icon = Icons.Outlined.MenuBook)
             SectionCard(contentPadding = 14.dp) {
                 Text(
                     "每部漫画单独保存阅读序、文风、角色口吻、术语表与最近 8 句跨页记忆，切书不串台。",
@@ -128,7 +145,8 @@ fun SettingsScreen(
                                 seriesInput = ""
                             }
                         },
-                        shape = RoundedCornerShape(10.dp)
+                        shape = RoundedCornerShape(11.dp),
+                        modifier = Modifier.height(50.dp)
                     ) {
                         Icon(Icons.Outlined.Add, contentDescription = "新建作品")
                     }
@@ -143,39 +161,35 @@ fun SettingsScreen(
 
         // Translation fluency, expressiveness & role card
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("翻译流畅度与角色口吻 · ${activeProfile.name}", style = ty.labelMedium, color = cs.primary, modifier = Modifier.padding(start = 4.dp))
+            SectionHeader("翻译流畅度与角色口吻 · ${activeProfile.name}", icon = Icons.Outlined.AutoAwesome)
             SectionCard(contentPadding = 14.dp) {
                 SettingSwitchRow(
                     title = "跨气泡合句翻译",
-                    subtitle = "相邻半句（如韩/日省略号或连词结尾）合并译完再切回，语序更连贯",
+                    subtitle = "相邻半句合并译完再切回，语序更连贯",
                     checked = settings.mergeSplitBubbles,
                     onCheckedChange = { v -> onUpdate { it.copy(mergeSplitBubbles = v) } }
                 )
                 HorizontalDivider(thickness = 0.5.dp, color = cs.outlineVariant)
                 SettingSwitchRow(
                     title = "双步口语润色（精译模式）",
-                    subtitle = "译后再去一遍翻译腔（更地道，耗时约 +1 秒；也可长按单个气泡按需润色）",
+                    subtitle = "译后再去一遍翻译腔（约 +1 秒；长按气泡也可单句润色）",
                     checked = settings.enablePolishPass,
                     onCheckedChange = { v -> onUpdate { it.copy(enablePolishPass = v) } }
                 )
                 HorizontalDivider(thickness = 0.5.dp, color = cs.outlineVariant)
                 Spacer(Modifier.height(10.dp))
                 Text("采样温度（越高越灵动，过低偏平淡）", style = ty.bodySmall, color = cs.onSurfaceVariant)
-                Spacer(Modifier.height(6.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(0.0f to "稳重 (0.0)", 0.22f to "自然 (0.22)", 0.42f to "生动 (0.42)").forEach { (temp, label) ->
-                        FilterChip(
-                            selected = kotlin.math.abs(settings.temperature - temp) < 0.05f,
-                            onClick = { onUpdate { it.copy(temperature = temp) } },
-                            label = { Text(label, style = ty.labelMedium) }
-                        )
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
+                SegmentedPillRow(
+                    labels = listOf("稳重 0.0", "自然 0.22", "生动 0.42"),
+                    selectedIndex = tempIndex,
+                    onSelect = { idx -> onUpdate { it.copy(temperature = tempStops[idx]) } }
+                )
+                Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
                     value = settings.customStyleNote,
                     onValueChange = { v -> onUpdate { it.copy(customStyleNote = v) } },
-                    label = { Text("角色关系与口吻锚点（随当前作品保存）") },
+                    label = { Text("角色关系与口吻锚点") },
                     placeholder = { Text("例：女主叫男主前辈且全程用敬语，语气克制暧昧", style = ty.bodySmall) },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = false,
@@ -185,7 +199,7 @@ fun SettingsScreen(
                 OutlinedButton(
                     onClick = onClearContext,
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp)
+                    shape = RoundedCornerShape(11.dp)
                 ) {
                     Text("清空「${activeProfile.name}」的跨页语境记忆")
                 }
@@ -194,29 +208,23 @@ fun SettingsScreen(
 
         // Rendering & Overlay
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("排版与显示", style = ty.labelMedium, color = cs.primary, modifier = Modifier.padding(start = 4.dp))
+            SectionHeader("排版与交互", icon = Icons.Outlined.FormatColorText)
             SectionCard(contentPadding = 14.dp) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    LayoutStyle.entries.forEach { st ->
-                        FilterChip(
-                            selected = settings.layoutStyle == st,
-                            onClick = { onUpdate { it.copy(layoutStyle = st) } },
-                            label = { Text(st.displayName, style = ty.labelMedium) }
-                        )
-                    }
-                }
+                Text("译文方向", style = ty.bodySmall, color = cs.onSurfaceVariant)
                 Spacer(Modifier.height(6.dp))
+                SegmentedPillRow(
+                    labels = LayoutStyle.entries.map { it.displayName },
+                    selectedIndex = LayoutStyle.entries.indexOf(settings.layoutStyle),
+                    onSelect = { idx -> onUpdate { it.copy(layoutStyle = LayoutStyle.entries[idx]) } }
+                )
+                Spacer(Modifier.height(10.dp))
                 Text("彩底 / 框外文字样式", style = ty.bodySmall, color = cs.onSurfaceVariant)
-                Spacer(Modifier.height(4.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FreeTextStyle.entries.forEach { ft ->
-                        FilterChip(
-                            selected = settings.freeTextStyle == ft,
-                            onClick = { onUpdate { it.copy(freeTextStyle = ft) } },
-                            label = { Text(ft.displayName, style = ty.labelMedium) }
-                        )
-                    }
-                }
+                Spacer(Modifier.height(6.dp))
+                SegmentedPillRow(
+                    labels = FreeTextStyle.entries.map { it.displayName },
+                    selectedIndex = FreeTextStyle.entries.indexOf(settings.freeTextStyle),
+                    onSelect = { idx -> onUpdate { it.copy(freeTextStyle = FreeTextStyle.entries[idx]) } }
+                )
                 Spacer(Modifier.height(8.dp))
                 HorizontalDivider(thickness = 0.5.dp, color = cs.outlineVariant)
                 SettingSwitchRow(
@@ -228,14 +236,14 @@ fun SettingsScreen(
                 HorizontalDivider(thickness = 0.5.dp, color = cs.outlineVariant)
                 SettingSwitchRow(
                     title = "停稳自动连译（条漫省手）",
-                    subtitle = "滑动停稳约 0.8–1.5 秒自动翻译新画面（默认关闭）",
+                    subtitle = "滑动停稳约 0.8–1.5 秒自动翻译新画面",
                     checked = settings.autoTranslateOnScroll,
                     onCheckedChange = { v -> onUpdate { it.copy(autoTranslateOnScroll = v) } }
                 )
                 HorizontalDivider(thickness = 0.5.dp, color = cs.outlineVariant)
                 SettingSwitchRow(
                     title = "悬浮球闲置半透明",
-                    subtitle = "3.5 秒未操作自动淡出至 42%，减少遮挡",
+                    subtitle = "3.5 秒未操作自动淡出至 42%",
                     checked = settings.dimIdleBall,
                     onCheckedChange = { v -> onUpdate { it.copy(dimIdleBall = v) } }
                 )
@@ -258,7 +266,7 @@ fun SettingsScreen(
 
         // Glossary (scoped to active series profile)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("术语表 · ${activeProfile.name}", style = ty.labelMedium, color = cs.primary, modifier = Modifier.padding(start = 4.dp))
+            SectionHeader("术语表 · ${activeProfile.name}", icon = Icons.Outlined.Translate)
             SectionCard(contentPadding = 14.dp) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -285,7 +293,8 @@ fun SettingsScreen(
                             srcInput = ""
                             tgtInput = ""
                         },
-                        shape = RoundedCornerShape(10.dp)
+                        shape = RoundedCornerShape(11.dp),
+                        modifier = Modifier.height(50.dp)
                     ) {
                         Icon(Icons.Outlined.Add, contentDescription = "添加")
                     }
@@ -297,7 +306,9 @@ fun SettingsScreen(
                     Spacer(Modifier.height(8.dp))
                     settings.glossary.forEachIndexed { idx, entry ->
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text("${entry.source}  →  ${entry.target}", modifier = Modifier.weight(1f), style = ty.bodyMedium)
@@ -313,24 +324,74 @@ fun SettingsScreen(
             }
         }
 
-        // Performance
+        // Performance & ROM background keep-alive
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("性能与内存", style = ty.labelMedium, color = cs.primary, modifier = Modifier.padding(start = 4.dp))
+            SectionHeader("性能与保活", icon = Icons.Outlined.Speed)
             SectionCard(contentPadding = 14.dp) {
-                Text("推理线程数：${settings.llmThreads} 核", style = ty.bodyMedium)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("推理线程数", style = ty.bodyMedium)
+                    StatusBadge("${settings.llmThreads} 核", cs.primaryContainer, cs.onPrimaryContainer)
+                }
                 Slider(
                     value = settings.llmThreads.toFloat(),
                     onValueChange = { v -> onUpdate { it.copy(llmThreads = v.toInt()) } },
                     valueRange = 2f..8f,
                     steps = 5
                 )
-                Text("闲置释放模型：${settings.idleUnloadMinutes} 分钟", style = ty.bodyMedium)
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("闲置释放模型", style = ty.bodyMedium)
+                    StatusBadge("${settings.idleUnloadMinutes} 分钟", cs.primaryContainer, cs.onPrimaryContainer)
+                }
                 Slider(
                     value = settings.idleUnloadMinutes.toFloat(),
                     onValueChange = { v -> onUpdate { it.copy(idleUnloadMinutes = v.toInt()) } },
                     valueRange = 1f..15f,
                     steps = 13
                 )
+                HorizontalDivider(thickness = 0.5.dp, color = cs.outlineVariant)
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                        data = Uri.parse("package:${context.packageName}")
+                                    }
+                                )
+                            }
+                        }
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    LeadingIconBox(
+                        icon = Icons.Outlined.BatterySaver,
+                        containerColor = cs.surfaceContainerHigh,
+                        contentColor = cs.primary,
+                        size = 34.dp,
+                        cornerRadius = 10.dp
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("防杀后台 / 电池白名单", style = ty.titleSmall)
+                        Text(
+                            "小米 / OPPO / vivo 建议开启「无限制」与自启动",
+                            style = ty.bodySmall,
+                            color = cs.onSurfaceVariant
+                        )
+                    }
+                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = cs.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                }
             }
         }
 
@@ -354,7 +415,9 @@ private fun SettingSwitchRow(
     onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
