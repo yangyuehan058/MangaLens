@@ -85,8 +85,9 @@ class ModelRegistry(private val context: Context) {
         val llms = _catalog.value.filter { it.category == "translation_llm" }
         val preferred = llms.firstOrNull { it.id == preferredId && isInstalled(it) }
         if (preferred != null) return preferred
-        // Auto-fallback to any installed translation model so user never gets stuck after uninstalling/importing
-        return llms.firstOrNull { isInstalled(it) }
+        // Prefer an installed GGUF LLM before falling back to NMT so single-model mode never silently degrades quality
+        return llms.firstOrNull { it.engine == "llama_cpp" && isInstalled(it) }
+            ?: llms.firstOrNull { isInstalled(it) }
     }
 
     fun getInstalledGgufSpec(): ModelSpec? =

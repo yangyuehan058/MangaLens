@@ -45,6 +45,7 @@ class FloatingOverlayManager(
     private val onSwitchTranslationStyle: (TranslationStyle) -> Unit,
     private val onSetAutoLang: () -> Unit,
     private val onSwitchFreeTextStyle: (FreeTextStyle) -> Unit = {},
+    private val onAreaSelectTranslate: (RectF) -> Unit = {},
     private val onRegionSelectTranslate: (RectF) -> Unit = {},
     private val onRetranslateBubble: (TranslatedBubble, (String) -> Unit) -> Unit,
     private val onRefineBubble: (TranslatedBubble, (String) -> Unit) -> Unit = onRetranslateBubble,
@@ -608,7 +609,16 @@ class FloatingOverlayManager(
             }
             addItem("清除当前译文") { clearTranslationOverlay() }
         }
-        addItem("框选补译漏字 / 旁白", primary = true) { showRegionSelector() }
+        addItem("框定范围翻译（只译框内文字）", primary = true) {
+            showRegionSelector(hint = "拖动框定翻译范围（自动识别多处，轻点取消）") { rect ->
+                onAreaSelectTranslate(rect)
+            }
+        }
+        addItem("框选补译漏字（追加到当前）") {
+            showRegionSelector(hint = "拖动框选漏译气泡 / 旁白（轻点取消）") { rect ->
+                onRegionSelectTranslate(rect)
+            }
+        }
         addDivider()
         addLabel("翻译风格")
         TranslationStyle.entries.forEach { st ->
@@ -832,13 +842,14 @@ class FloatingOverlayManager(
 
     fun nextOverlayBubbleId(): Int = (overlayView?.bubbles?.maxOfOrNull { it.id } ?: 0) + 1
 
-    private fun showRegionSelector() {
+    private fun showRegionSelector(hint: String, onPicked: (RectF) -> Unit) {
         dismissRegionSelector()
         val view = RegionSelectView(
             context,
+            hintText = hint,
             onRegionSelected = { rect ->
                 dismissRegionSelector()
-                onRegionSelectTranslate(rect)
+                onPicked(rect)
             },
             onCancel = { dismissRegionSelector() }
         )

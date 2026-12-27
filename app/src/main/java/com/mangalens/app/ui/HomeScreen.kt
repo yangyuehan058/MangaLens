@@ -424,6 +424,15 @@ fun HomeScreen(
                     color = cs.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 2.dp)
                 )
+                if (settings.translationRunMode == TranslationRunMode.SINGLE && activeModel?.engine == "onnx_nmt") {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "提示：当前为极速直译模型，不支持风格与前文控制；切到 Hy-MT3 或「双轨并行」后生效。",
+                        style = ty.labelSmall,
+                        color = warnColor,
+                        modifier = Modifier.padding(horizontal = 2.dp)
+                    )
+                }
             }
         }
 

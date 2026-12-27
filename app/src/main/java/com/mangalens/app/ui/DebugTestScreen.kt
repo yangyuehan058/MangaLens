@@ -331,12 +331,20 @@ fun DebugTestScreen(
                             if (timing.decodeTps > 0f) String.format("%.1f tok/s", timing.decodeTps) else "-"
                         )
                     }
-                    if (timing.cpuBackend.isNotBlank() || timing.promptTok > 0) {
+                    if (timing.cpuBackend.isNotBlank() || timing.promptTok > 0 || timing.contextCount > 0) {
                         Spacer(Modifier.height(6.dp))
                         val meta = buildString {
                             if (timing.promptTok > 0 || timing.genTok > 0) {
                                 append("Token ${timing.promptTok}→${timing.genTok}")
                                 if (timing.stopReason.isNotBlank()) append(" (${timing.stopReason})")
+                            }
+                            if (timing.cpuBackend.contains("ONNX", ignoreCase = true)) {
+                                if (isNotEmpty()) append(" · ")
+                                append("极速直译无上下文")
+                            } else {
+                                if (isNotEmpty()) append(" · ")
+                                append("前文 ${timing.contextCount} 句")
+                                if (timing.glossaryCount > 0) append(" / 术语 ${timing.glossaryCount} 条")
                             }
                             if (timing.cpuBackend.isNotBlank()) {
                                 if (isNotEmpty()) append(" · ")

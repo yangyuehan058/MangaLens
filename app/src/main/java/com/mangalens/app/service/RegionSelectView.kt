@@ -22,6 +22,7 @@ import kotlin.math.min
 @SuppressLint("ViewConstructor")
 class RegionSelectView(
     context: Context,
+    private val hintText: String = "拖动框选翻译范围（轻点取消）",
     private val onRegionSelected: (RectF) -> Unit,
     private val onCancel: () -> Unit
 ) : View(context) {
@@ -57,13 +58,13 @@ class RegionSelectView(
 
         // Top instructional pill
         val py = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 52f, resources.displayMetrics)
-        val pw = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 250f, resources.displayMetrics)
+        val pw = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 276f, resources.displayMetrics)
         val ph = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 36f, resources.displayMetrics)
         val pill = RectF(width * 0.5f - pw * 0.5f, py, width * 0.5f + pw * 0.5f, py + ph)
         canvas.drawRoundRect(pill, ph * 0.5f, ph * 0.5f, hintBgPaint)
         val fm = hintTextPaint.fontMetrics
         canvas.drawText(
-            "拖动框选要补译的区域（轻点取消）",
+            hintText,
             width * 0.5f,
             pill.centerY() - (fm.ascent + fm.descent) * 0.5f,
             hintTextPaint

@@ -24,14 +24,14 @@ object SentenceMerger {
         val isMerged: Boolean get() = members.size > 1
     }
 
-    private val hardEndChars = setOf('.', '!', '?', '。', '！', '？')
+    private val hardEndChars = setOf('.', '!', '?', '。', '！', '？', '」', '』', '”', '"', ')')
     private val contPunctEndings = listOf("...", "…", "—", "–", "-", ",", "，", "、", "~", "～")
     private val koContEndings = listOf(
         "는데", "지만", "거나", "면서", "니까", "해서", "아서", "어서",
-        "려고", "자면", "다가", "하고", "이며", "인데", "거든", "더니"
+        "려고", "자면", "다가", "이며", "인데", "거든", "더니"
     )
     private val jaContEndings = listOf(
-        "けれど", "けど", "のに", "から", "ので", "なら", "たら", "て", "で", "が", "し"
+        "けれど", "けど", "のに", "から", "ので", "なら", "たら", "って", "じゃ", "でも"
     )
     private val enContWords = setOf(
         "and", "but", "so", "or", "because", "that", "if", "when", "to", "of", "with", "for"
@@ -102,7 +102,7 @@ object SentenceMerger {
         } else {
             max(ra.height(), rb.height())
         }
-        return dist <= max(140f, refSize * 1.45f)
+        return dist <= max(100f, refSize * 1.10f)
     }
 
     private fun looksIncomplete(text: String): Boolean {

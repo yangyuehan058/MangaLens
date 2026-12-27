@@ -103,6 +103,7 @@ class ScreenCaptureService : Service() {
                 overlayManager?.updateStyle(cur.comicMode, cur.layoutStyle, cur.translationStyle, fts, cur.dimIdleBall)
                 overlayManager?.showStatus("彩底文字：${fts.displayName}")
             },
+            onAreaSelectTranslate = { areaRect -> triggerAreaTranslate(areaRect) },
             onRegionSelectTranslate = { regionRect -> triggerRegionTranslate(regionRect) },
             onRetranslateBubble = { bubble, onDone ->
                 scope.launch {
@@ -337,44 +338,138 @@ class ScreenCaptureService : Service() {
             )
 
             // Dual-track concurrent Phase 2: launch GGUF refined pass right after fast draft renders
-            val prepared = result.preparedForRefine
-            if (prepared != null && activeSessionId == sessionId) {
-                overlayManager?.setRefinePillState(FloatingOverlayManager.RefinePillState.REFINING)
-                refineJob = scope.launch {
-                    val refined = app.pipeline.refinePreparedPage(
-                        prepared = prepared,
-                        settings = settings,
-                        onProgress = { msg ->
-                            if (activeSessionId == sessionId) {
-                                overlayManager?.setRefinePillState(
-                                    FloatingOverlayManager.RefinePillState.REFINING,
-                                    labelOverride = if (msg.contains("加载")) "精译加载中…" else "精译中…"
-                                )
-                            }
-                        }
-                    )
-                    if (refined != null && activeSessionId == sessionId) {
-                        val auto = settings.autoSwitchToRefined
-                        overlayManager?.mergeRefinedResults(refined.bubbles, autoSwitch = auto)
-                        overlayManager?.setRefinePillState(
-                            if (auto) FloatingOverlayManager.RefinePillState.SHOWING_REFINED
-                            else FloatingOverlayManager.RefinePillState.READY_DRAFT
-                        )
-                        overlayManager?.showStatus(
-                            if (auto) "已自动切换精译（点「切回粗译」对比）"
-                            else "精译已就绪，点「精 ✓」零等待切换"
-                        )
-                        delay(1800L)
-                        overlayManager?.showStatus(null)
-                    } else if (activeSessionId == sessionId) {
-                        overlayManager?.setRefinePillState(FloatingOverlayManager.RefinePillState.HIDDEN)
-                    }
-                }
+            result.preparedForRefine?.let { prepared ->
+                launchBackgroundRefine(app, settings, sessionId, prepared)
             }
 
             // CRITICAL FIX: Wait for SurfaceFlinger to composite the new translation overlay,
             // THEN capture the post-overlay frame as the scroll-watcher baseline so the overlay
             // NEVER mistakes its own white masks for a page turn and vanishes!
+            delay(380L)
+            captureOverlayBaseline()
+            delay(1200L)
+            overlayManager?.setBallState(FloatingOverlayManager.BallState.IDLE)
+        }
+    }
+
+    private fun launchBackgroundRefine(
+        app: MangaLensApp,
+        settings: com.mangalens.app.core.AppSettings,
+        sessionId: Long,
+        prepared: com.mangalens.app.core.PreparedPageContext
+    ) {
+        if (activeSessionId != sessionId) return
+        overlayManager?.setRefinePillState(FloatingOverlayManager.RefinePillState.REFINING)
+        refineJob = scope.launch {
+            val refined = app.pipeline.refinePreparedPage(
+                prepared = prepared,
+                settings = settings,
+                onProgress = { msg ->
+                    if (activeSessionId == sessionId) {
+                        overlayManager?.setRefinePillState(
+                            FloatingOverlayManager.RefinePillState.REFINING,
+                            labelOverride = if (msg.contains("加载")) "精译加载中…" else "精译中…"
+                        )
+                    }
+                }
+            )
+            if (refined != null && activeSessionId == sessionId) {
+                val auto = settings.autoSwitchToRefined
+                overlayManager?.mergeRefinedResults(refined.bubbles, autoSwitch = auto)
+                overlayManager?.setRefinePillState(
+                    if (auto) FloatingOverlayManager.RefinePillState.SHOWING_REFINED
+                    else FloatingOverlayManager.RefinePillState.READY_DRAFT
+                )
+                overlayManager?.showStatus(
+                    if (auto) "已自动切换精译（点「切回粗译」对比）"
+                    else "精译已就绪，点「精 ✓」零等待切换"
+                )
+                delay(1800L)
+                overlayManager?.showStatus(null)
+            } else if (activeSessionId == sessionId) {
+                overlayManager?.setRefinePillState(FloatingOverlayManager.RefinePillState.HIDDEN)
+            }
+        }
+    }
+
+    private fun triggerAreaTranslate(screenRect: android.graphics.RectF) {
+        if (translateJob?.isActive == true) {
+            overlayManager?.showStatus("正在翻译当前区域…")
+            return
+        }
+        val appRef = application as MangaLensApp
+        refineJob?.cancel()
+        refineJob = null
+        appRef.pipeline.cancelActiveSession()
+        overlayManager?.setRefinePillState(FloatingOverlayManager.RefinePillState.HIDDEN)
+
+        translateJob = scope.launch {
+            val app = appRef
+            val settings = app.settingsStore.current
+            val sessionId = app.pipeline.nextSessionId()
+            activeSessionId = sessionId
+            overlayManager?.updateStyle(
+                settings.comicMode,
+                settings.layoutStyle,
+                settings.translationStyle,
+                settings.freeTextStyle,
+                settings.dimIdleBall
+            )
+
+            lastOverlayBaselineLuma = null
+            consecutiveScrollDiffs = 0
+            overlayManager?.hideTranslationOverlay()
+            overlayManager?.setBallVisible(false)
+            delay(85L)
+
+            val frame = grabLatestFrame()
+            overlayManager?.setBallVisible(true)
+            overlayManager?.setBallState(FloatingOverlayManager.BallState.TRANSLATING)
+            if (frame == null) {
+                overlayManager?.setBallState(FloatingOverlayManager.BallState.IDLE)
+                overlayManager?.showStatus("截屏帧获取失败，请再试一次")
+                delay(1500)
+                overlayManager?.showStatus(null)
+                return@launch
+            }
+
+            val fw = frame.width
+            val fh = frame.height
+            val sx = fw.toFloat() / screenW.coerceAtLeast(1)
+            val sy = fh.toFloat() / screenH.coerceAtLeast(1)
+            val bmpRect = android.graphics.RectF(
+                screenRect.left * sx,
+                screenRect.top * sy,
+                screenRect.right * sx,
+                screenRect.bottom * sy
+            )
+            overlayManager?.showStatus("正在翻译框定范围…")
+
+            val result = app.pipeline.translateArea(
+                bitmap = frame,
+                region = bmpRect,
+                settings = settings,
+                sessionId = sessionId,
+                onProgress = { msg -> overlayManager?.showStatus(msg) },
+                onPartialResult = { partial ->
+                    overlayShownAtMs = System.currentTimeMillis()
+                    overlayManager?.renderResult(
+                        partial, fw, fh, settings.showOriginalBorderHint, isPartial = true
+                    )
+                }
+            )
+            frame.recycle()
+
+            overlayManager?.setBallState(FloatingOverlayManager.BallState.DONE)
+            overlayShownAtMs = System.currentTimeMillis()
+            overlayManager?.renderResult(
+                result, fw, fh, settings.showOriginalBorderHint, isPartial = false
+            )
+
+            result.preparedForRefine?.let { prepared ->
+                launchBackgroundRefine(app, settings, sessionId, prepared)
+            }
+
             delay(380L)
             captureOverlayBaseline()
             delay(1200L)

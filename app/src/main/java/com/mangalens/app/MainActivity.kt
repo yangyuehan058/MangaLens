@@ -88,6 +88,10 @@ class MainActivity : ComponentActivity() {
             val isProbingRoutes by app.modelDownloader.isProbingRoutes.collectAsState()
             val isRunning by ScreenCaptureService.isRunning.collectAsState()
             var hasOverlay by remember { mutableStateOf(Settings.canDrawOverlays(this)) }
+            var contextRev by remember { mutableIntStateOf(0) }
+            val contextPairs = remember(settings.activeSeriesId, selectedTab, contextRev) {
+                app.pipeline.getContextMemorySnapshot(settings.activeSeriesId)
+            }
 
             val deviceProfile = remember(installedIds) { DeviceProfiler.inspect(this) }
             val installedBytes = remember(installedIds, tasks) { app.modelRegistry.installedSizeBytes() }
@@ -272,6 +276,7 @@ class MainActivity : ComponentActivity() {
                                         )
                                         else -> SettingsScreen(
                                             settings = settings,
+                                            contextPairs = contextPairs,
                                             onUpdate = { app.settingsStore.update(it) },
                                             onSwitchSeries = { id ->
                                                 app.settingsStore.switchSeriesProfile(id)
@@ -285,6 +290,7 @@ class MainActivity : ComponentActivity() {
                                             },
                                             onDeleteActiveSeries = {
                                                 app.pipeline.clearContextMemory(settings.activeSeriesId)
+                                                contextRev++
                                                 app.settingsStore.deleteActiveSeriesProfile()
                                                 Toast.makeText(this@MainActivity, "已删除当前作品预设", Toast.LENGTH_SHORT).show()
                                             },
@@ -292,6 +298,7 @@ class MainActivity : ComponentActivity() {
                                             onRemoveGlossary = { s -> app.settingsStore.removeGlossary(s) },
                                             onClearContext = {
                                                 app.pipeline.clearContextMemory(settings.activeSeriesId)
+                                                contextRev++
                                                 Toast.makeText(this@MainActivity, "已清空当前作品的语境记忆", Toast.LENGTH_SHORT).show()
                                             },
                                             onReplayOnboarding = { app.settingsStore.setOnboardingCompleted(false) }

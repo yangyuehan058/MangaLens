@@ -3,8 +3,10 @@ package com.mangalens.app.ui
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -49,9 +51,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mangalens.app.core.AppSettings
+import com.mangalens.app.core.ContextPair
 import com.mangalens.app.core.FreeTextStyle
 import com.mangalens.app.core.LayoutStyle
 import com.mangalens.app.core.ThemeMode
@@ -65,6 +70,7 @@ import com.mangalens.app.ui.theme.SectionCard
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
+    contextPairs: List<ContextPair> = emptyList(),
     onUpdate: ((AppSettings) -> AppSettings) -> Unit,
     onSwitchSeries: (String) -> Unit,
     onCreateSeries: (String) -> Unit,
@@ -195,6 +201,51 @@ fun SettingsScreen(
                     singleLine = false,
                     maxLines = 3
                 )
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(cs.surfaceContainerLow)
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("当前已记忆的跨页语境", style = ty.labelMedium, color = cs.onSurface)
+                            StatusBadge(
+                                text = "${contextPairs.size}/8 句",
+                                containerColor = if (contextPairs.isNotEmpty()) cs.primaryContainer else cs.surfaceContainerHigh,
+                                contentColor = if (contextPairs.isNotEmpty()) cs.onPrimaryContainer else cs.onSurfaceVariant
+                            )
+                        }
+                        if (contextPairs.isEmpty()) {
+                            Text(
+                                "暂无记录。仅 GGUF 精译与双轨精译会读写并持久化保存；极速直译模型不使用上下文。",
+                                style = ty.bodySmall,
+                                color = cs.onSurfaceVariant
+                            )
+                        } else {
+                            contextPairs.takeLast(3).forEach { pair ->
+                                Text(
+                                    text = "${pair.source}  →  ${pair.target}",
+                                    style = ty.bodySmall,
+                                    color = cs.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text(
+                                "注：仅 GGUF / 双轨精译生效；主要用于跨页消解「他/她/那个/省略主语」及称谓一致，完整单句本身变化不会太明显。",
+                                style = ty.labelSmall,
+                                color = cs.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
                 Spacer(Modifier.height(10.dp))
                 OutlinedButton(
                     onClick = onClearContext,

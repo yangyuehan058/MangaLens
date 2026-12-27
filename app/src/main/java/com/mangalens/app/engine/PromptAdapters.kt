@@ -25,18 +25,20 @@ object PromptAdapters {
         glossary: List<GlossaryEntry>,
         previousContext: List<ContextPair>
     ): PromptPayload {
-        val numberedLines = items.joinToString("\n") { "[${it.bubble.id}] ${it.text}" }
+        val isSingle = items.size == 1
+        // For single-bubble pages, omit [id] prefix so Hy-MT3 uses its exact native highest-accuracy format
+        val bodyText = if (isSingle) items[0].text else items.joinToString("\n") { "[${it.bubble.id}] ${it.text}" }
         val isZhTarget = targetLang == Lang.ZH_HANS || targetLang == Lang.ZH_HANT
 
         return when (adapterId) {
             "qwen3_v1" -> buildQwen3Prompt(
-                numberedLines, sourceLang, targetLang, style, customStyleNote, glossary, previousContext, isZhTarget
+                bodyText, isSingle, sourceLang, targetLang, style, customStyleNote, glossary, previousContext, isZhTarget
             )
             "sakura_v1" -> buildSakuraPrompt(
-                numberedLines, style, customStyleNote, glossary, previousContext
+                bodyText, isSingle, style, customStyleNote, glossary, previousContext
             )
             else -> buildHyMt3Prompt(
-                adapterId, numberedLines, sourceLang, targetLang, style, customStyleNote, glossary, previousContext, isZhTarget
+                adapterId, bodyText, isSingle, sourceLang, targetLang, style, customStyleNote, glossary, previousContext, isZhTarget
             )
         }
     }
@@ -54,31 +56,31 @@ object PromptAdapters {
         val isZhTarget = targetLang == Lang.ZH_HANS || targetLang == Lang.ZH_HANT
         val extraNote = customStyleNote.trim()
         val user = if (isZhTarget) {
-            val styleDesc = if (extraNote.isNotEmpty()) "${style.hyStyleDirective}；补充要求：$extraNote" else style.hyStyleDirective
+            val styleDesc = if (extraNote.isNotEmpty()) "${style.hyStyleDirective}；补充：$extraNote" else style.hyStyleDirective
             buildString {
                 if (glossary.isNotEmpty()) {
                     appendLine("参考下面的翻译：")
-                    glossary.take(12).forEach { appendLine("${it.source} 翻译成 ${it.target}") }
+                    glossary.take(15).forEach { appendLine("${it.source} 翻译成 ${it.target}") }
                 }
                 if (previousContext.isNotEmpty()) {
-                    appendLine("前文对照（仅作语气与称谓参考）：")
-                    previousContext.takeLast(4).forEach { appendLine("${it.source} => ${it.target}") }
+                    previousContext.takeLast(6).forEach { appendLine("${it.source} -> ${it.target}") }
+                    appendLine("参考上面的信息，把下面的文本翻译成${targetLang.chineseName}，注意不需要翻译上文，也不要额外解释。")
                 }
-                append("请将以下文本翻译为${targetLang.chineseName}。注意翻译的风格要严格符合【$styleDesc】，只输出结果，不要额外解释：\n")
+                append("语气严格符合【${style.displayName}：$styleDesc】（语气参考例句：「${style.anchorZh}」），请将以下文本翻译为${targetLang.chineseName}，只输出译文：\n")
                 append(text)
             }
         } else {
             val styleDesc = if (extraNote.isNotEmpty()) "${style.hyStyleDirectiveEn}; $extraNote" else style.hyStyleDirectiveEn
             buildString {
                 if (glossary.isNotEmpty()) {
-                    appendLine("Reference the following translations:")
-                    glossary.take(12).forEach { appendLine("${it.source} translates to ${it.target}") }
+                    appendLine("Refer to the following translation:")
+                    glossary.take(15).forEach { appendLine("Translate ${it.source} into ${it.target}") }
                 }
                 if (previousContext.isNotEmpty()) {
-                    appendLine("Previous dialogue (tone reference only):")
-                    previousContext.takeLast(4).forEach { appendLine("${it.source} => ${it.target}") }
+                    previousContext.takeLast(6).forEach { appendLine("${it.source} -> ${it.target}") }
+                    appendLine("Refer to the information above to translate the text below into ${targetLang.englishName}. Do not translate the context.")
                 }
-                append("Please translate the following text into ${targetLang.englishName}. Note that the translation style must strictly conform to [$styleDesc]. Only output the translated result:\n")
+                append("Translate into ${targetLang.englishName} matching style [${style.displayName}: $styleDesc] (tone example: \"${style.anchorEn}\"). Output only the translation:\n")
                 append(text)
             }
         }
@@ -141,12 +143,15 @@ object PromptAdapters {
     }
 
     /**
-     * Uses Tencent Hy-MT3's official Style Control template (`注意翻译的风格要严格符合【...】`)
-     * combined with concise terminology and bilingual previous-page context pairs.
+     * Uses Tencent Hy-MT3's official terminology & context phrasing
+     * (`参考下面的翻译：` + `{ctx}\n参考上面的信息，把下面的文本翻译成...，注意不需要翻译上文，也不要额外解释`)
+     * paired with concise concrete style rules + 1-line tone anchor so a 1.8B model produces
+     * unmistakable differentiation across all 6 comic styles.
      */
     private fun buildHyMt3Prompt(
         adapterId: String,
-        numberedLines: String,
+        bodyText: String,
+        isSingle: Boolean,
         sourceLang: Lang,
         targetLang: Lang,
         style: TranslationStyle,
@@ -167,32 +172,41 @@ object PromptAdapters {
                     glossary.take(15).forEach { appendLine("${it.source} 翻译成 ${it.target}") }
                 }
                 if (previousContext.isNotEmpty()) {
-                    appendLine("前文对照（仅作语境参考，勿重复输出）：")
-                    previousContext.takeLast(6).forEach { appendLine("${it.source} => ${it.target}") }
+                    previousContext.takeLast(6).forEach { appendLine("${it.source} -> ${it.target}") }
+                    appendLine("参考上面的信息，把下面的文本翻译成${targetLang.chineseName}，注意不需要翻译上文，也不要额外解释。")
                 }
-                appendLine("请将以下${srcZh}漫画对白逐条翻译为${targetLang.chineseName}。注意翻译的风格要严格符合【$styleDesc】，上下句语气连贯自然，严格保留每行开头的[编号]格式，不要额外解释：")
-                append(numberedLines)
+                if (isSingle) {
+                    appendLine("请将以下${srcZh}漫画台词翻译为${targetLang.chineseName}。语气风格必须符合【${style.displayName}：$styleDesc】（语气参考：「${style.anchorZh}」），只输出译文，不要解释：")
+                } else {
+                    appendLine("请将以下${srcZh}漫画对白逐条翻译为${targetLang.chineseName}。语气风格必须符合【${style.displayName}：$styleDesc】（语气参考：「${style.anchorZh}」），严格保留每行开头的[编号]格式，只输出译文，不要解释：")
+                }
+                append(bodyText)
             }
         } else {
             val styleDesc = if (extraNote.isNotEmpty()) "${style.hyStyleDirectiveEn}; $extraNote" else style.hyStyleDirectiveEn
             buildString {
                 if (glossary.isNotEmpty()) {
-                    appendLine("Reference the following translations:")
-                    glossary.take(15).forEach { appendLine("${it.source} translates to ${it.target}") }
+                    appendLine("Refer to the following translation:")
+                    glossary.take(15).forEach { appendLine("Translate ${it.source} into ${it.target}") }
                 }
                 if (previousContext.isNotEmpty()) {
-                    appendLine("Previous dialogue (context only, do not output):")
-                    previousContext.takeLast(6).forEach { appendLine("${it.source} => ${it.target}") }
+                    previousContext.takeLast(6).forEach { appendLine("${it.source} -> ${it.target}") }
+                    appendLine("Refer to the information above to translate the text below into ${targetLang.englishName}. Do not translate the context.")
                 }
-                appendLine("Please translate the following ${srcEn}comic dialogue into ${targetLang.englishName}. Note that the translation style must strictly conform to [$styleDesc] with cohesive dialogue flow. Keep each [id] prefix, output only translations:")
-                append(numberedLines)
+                if (isSingle) {
+                    appendLine("Translate the following ${srcEn}comic line into ${targetLang.englishName}. Style must match [${style.displayName}: $styleDesc] (tone example: \"${style.anchorEn}\"). Output only the translation:")
+                } else {
+                    appendLine("Translate the following ${srcEn}comic lines into ${targetLang.englishName}. Style must match [${style.displayName}: $styleDesc] (tone example: \"${style.anchorEn}\"). Keep each [id] prefix and output only translations:")
+                }
+                append(bodyText)
             }
         }
         return wrapByAdapter(adapterId, user)
     }
 
     private fun buildQwen3Prompt(
-        numberedLines: String,
+        bodyText: String,
+        isSingle: Boolean,
         sourceLang: Lang,
         targetLang: Lang,
         style: TranslationStyle,
@@ -210,23 +224,26 @@ object PromptAdapters {
                 appendLine("Glossary: " + glossary.take(15).joinToString("; ") { "${it.source}=${it.target}" })
             }
             if (previousContext.isNotEmpty()) {
-                appendLine("Context:")
-                previousContext.takeLast(4).forEach { appendLine("${it.source} => ${it.target}") }
+                appendLine("Context (do not translate):")
+                previousContext.takeLast(6).forEach { appendLine("${it.source} -> ${it.target}") }
             }
             if (isZhTarget) {
                 val styleDesc = if (extraNote.isNotEmpty()) "${style.hyStyleDirective}；$extraNote" else style.hyStyleDirective
-                appendLine("将以下${srcZh}漫画对白翻译为${targetLang.chineseName}。风格要求：$styleDesc。严格保留[编号]，只输出译文：")
+                val idRule = if (isSingle) "只输出译文" else "严格保留[编号]，只输出译文"
+                appendLine("将以下${srcZh}漫画对白翻译为${targetLang.chineseName}。风格：【${style.displayName}：$styleDesc】（语气参考：「${style.anchorZh}」）。$idRule：")
             } else {
                 val styleDesc = if (extraNote.isNotEmpty()) "${style.hyStyleDirectiveEn}; $extraNote" else style.hyStyleDirectiveEn
-                appendLine("Translate these ${srcEn}comic lines into ${targetLang.englishName}. Style: $styleDesc. Keep [id] format, translations only:")
+                val idRule = if (isSingle) "translation only" else "keep [id] format, translations only"
+                appendLine("Translate these ${srcEn}comic lines into ${targetLang.englishName}. Style: [${style.displayName}: $styleDesc] (example: \"${style.anchorEn}\"). $idRule:")
             }
-            append(numberedLines)
+            append(bodyText)
         }
         return wrapByAdapter("qwen3_v1", user)
     }
 
     private fun buildSakuraPrompt(
-        numberedLines: String,
+        bodyText: String,
+        isSingle: Boolean,
         style: TranslationStyle,
         customStyleNote: String,
         glossary: List<GlossaryEntry>,
@@ -240,11 +257,12 @@ object PromptAdapters {
             }
             if (previousContext.isNotEmpty()) {
                 appendLine("上文对照：")
-                previousContext.takeLast(4).forEach { appendLine("${it.source} => ${it.target}") }
+                previousContext.takeLast(6).forEach { appendLine("${it.source} -> ${it.target}") }
             }
-            val note = if (extraNote.isNotEmpty()) "（${style.displayName}，$extraNote）" else "（${style.displayName}）"
-            appendLine("将下面的日文漫画对白翻译成自然流畅的中文$note，严格保留每行的 [编号]：")
-            append(numberedLines)
+            val note = if (extraNote.isNotEmpty()) "（${style.displayName}，$extraNote，参考语气：${style.anchorZh}）" else "（${style.displayName}，参考语气：${style.anchorZh}）"
+            val idRule = if (isSingle) "只输出译文" else "严格保留每行的 [编号]"
+            appendLine("将下面的日文漫画对白翻译成自然流畅的中文$note，$idRule：")
+            append(bodyText)
         }
         return wrapByAdapter("sakura_v1", user)
     }

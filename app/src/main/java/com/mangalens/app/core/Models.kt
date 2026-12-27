@@ -111,49 +111,70 @@ enum class TranslationStyle(
     val shortName: String,
     val description: String,
     val hyStyleDirective: String,
-    val hyStyleDirectiveEn: String
+    val hyStyleDirectiveEn: String,
+    val anchorZh: String,
+    val anchorEn: String,
+    val minDynamicTemp: Float
 ) {
     NATURAL(
         displayName = "日常口语",
         shortName = "日常",
-        description = "通用漫画自然对白，少机翻味",
-        hyStyleDirective = "极其自然地道的现代中文漫画口语对白，善用语气词与省略，贴合角色说话节奏，禁止生硬直译和书面腔",
-        hyStyleDirectiveEn = "natural, colloquial modern comic dialogue with realistic phrasing, never stiff or literal"
+        description = "简洁自然的现代口语，少机翻味",
+        hyStyleDirective = "自然口语短句，去掉多余的“的/地/我的/你的”，常用“吧/啊/呢”",
+        hyStyleDirectiveEn = "natural, concise casual comic dialogue without stiff literal phrasing",
+        anchorZh = "别磨蹭了，再不走真要迟到了！",
+        anchorEn = "Quit stalling, we're gonna be late!",
+        minDynamicTemp = 0.22f
     ),
     MANHWA_DRAMA(
         displayName = "韩漫张力",
         shortName = "韩漫张力",
         description = "保留平/敬语称谓与直白强情绪，忠实不弱化",
-        hyStyleDirective = "成熟韩漫汉化组风格：准确还原韩语平语与敬语关系及称谓（如欧巴/前辈/哥/姐/你/您），情感张力充沛、喘息与停顿自然，忠实保留原文直白强烈的情绪与成人戏剧语气，不弱化不改写不文绉绉",
-        hyStyleDirectiveEn = "authentic Korean manhwa localization preserving honorifics, hierarchy, raw emotional tension, pauses, and direct tone faithfully without softening"
+        hyStyleDirective = "成熟韩漫汉化组风格：严格保留平/敬语及称谓（欧巴/前辈/哥/姐/您），喘息停顿用“……”，直白保留强情绪与张力，绝不文绉绉弱化",
+        hyStyleDirectiveEn = "mature Korean manhwa localization preserving honorifics, pauses, and raw direct emotional tension without softening",
+        anchorZh = "前辈……别老是这样盯着我看啊。",
+        anchorEn = "Sunbae... stop staring at me like that.",
+        minDynamicTemp = 0.30f
     ),
     ROMANCE(
         displayName = "恋爱细腻",
         shortName = "恋爱",
-        description = "强调暧昧情绪、撒娇停顿与心境起伏",
-        hyStyleDirective = "细腻有氛围感的恋爱漫画汉化风格，贴合人物心境与情绪起伏，语气自然亲昵、保留暧昧停顿和感叹尾音，避免死板直译",
-        hyStyleDirectiveEn = "expressive, nuanced romance comic dialogue capturing subtle emotion, pauses, intimacy, and natural tone"
+        description = "语气轻柔亲昵、暧昧停顿感更强",
+        hyStyleDirective = "细腻亲昵的恋爱口吻，句尾柔和（呢/呀/嘛），适当用“……”表现害羞、停顿与心意起伏",
+        hyStyleDirectiveEn = "soft, affectionate romance dialogue with gentle particles and shy pauses",
+        anchorZh = "笨蛋，那种话……别突然贴这么近说嘛。",
+        anchorEn = "Idiot... don't say stuff like that so close.",
+        minDynamicTemp = 0.30f
     ),
     ACTION(
         displayName = "热血战斗",
         shortName = "热血",
-        description = "短促有力、节奏炸裂、有气势",
-        hyStyleDirective = "热血动作漫画风格，句式短促有力、节奏干脆利落，呐喊、嘲讽与威胁台词富有气势和压迫感",
-        hyStyleDirectiveEn = "punchy, high-energy action comic dialogue with crisp rhythm and dramatic impact"
+        description = "短促炸裂、气势强、删去拖沓虚词",
+        hyStyleDirective = "极短促有力的热血战斗台词，动词干脆、多用感叹号与压迫感语气，删去啰嗦虚词",
+        hyStyleDirectiveEn = "short, punchy high-energy action lines with dramatic impact and zero filler",
+        anchorZh = "少废话！现在就给我滚出来！",
+        anchorEn = "Enough talk! Get out here now!",
+        minDynamicTemp = 0.26f
     ),
     HUMOR(
         displayName = "搞笑吐槽",
         shortName = "吐槽",
-        description = "节奏轻快、接地气、接梗自然",
-        hyStyleDirective = "轻松鲜活的吐槽漫画风格，用词接地气、节奏跳脱，自然传达日常调侃与喜剧反差",
-        hyStyleDirectiveEn = "witty, lively comedy comic dialogue with natural casual banter"
+        description = "网感接地气、节奏轻快、反差感强",
+        hyStyleDirective = "鲜活接地气的吐槽风格，节奏跳脱，自然用“不是吧/离谱/行吧/哥们/啥玩意”等日常调侃词（不胡乱加梗）",
+        hyStyleDirectiveEn = "witty, lively comedy banter with crisp casual comedic timing",
+        anchorZh = "不是吧兄弟，你真打算这么硬上啊？",
+        anchorEn = "No way man, you're seriously rushing in like that?",
+        minDynamicTemp = 0.34f
     ),
     FANTASY(
         displayName = "奇幻古风",
         shortName = "奇幻",
-        description = "典雅稳重、区分主从与贵族敬称",
-        hyStyleDirective = "奇幻正剧/古风漫画风格，用词典雅稳重，严格区分贵族敬称与平民口吻，富有叙事张力",
-        hyStyleDirectiveEn = "refined fantasy drama comic dialogue maintaining noble honorifics and atmospheric tone"
+        description = "庄重典雅、区分尊卑与贵族敬称",
+        hyStyleDirective = "半文半白的奇幻/古风正剧口吻，庄重典雅，使用“阁下/汝/在下/且慢/切莫/陛下”等恰当敬谦称谓",
+        hyStyleDirectiveEn = "refined fantasy drama register preserving noble honorifics and formal cadence",
+        anchorZh = "阁下且慢，此事干系重大，不可轻举妄动。",
+        anchorEn = "Hold, my lord. This matter bears grave consequence.",
+        minDynamicTemp = 0.20f
     )
 }
 
@@ -233,7 +254,9 @@ data class PipelineTiming(
     val genTok: Int = 0,
     val decodeTps: Float = 0f,
     val stopReason: String = "",
-    val cpuBackend: String = ""
+    val cpuBackend: String = "",
+    val contextCount: Int = 0,
+    val glossaryCount: Int = 0
 )
 
 data class PreparedPageContext(

@@ -21,15 +21,18 @@ import com.mangalens.app.core.TranslationTier
 import com.mangalens.app.modelhub.ModelRegistry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.roundToInt
 
 /**
  * End-to-end 5-step local offline comic translation pipeline with:
  * - Automatic source language detection (JP / KR / EN / FR / ES / ZH -> Target)
  * - Cross-bubble continuation sentence merging for smoother tone & grammar
- * - Per-series isolated context memory (up to 8 bilingual source=>target pairs)
+ * - Persistent per-series isolated context memory (up to 8 bilingual source->target pairs)
  * - Optional two-pass colloquial polishing ("精译润色") + single-bubble polish/retranslate
- * - Manual region-select OCR & translation ("框选补译")
+ * - Area-select multi-bubble translation ("框定范围翻译") & single-box fallback ("框选补译")
  * - Progressive chunk rendering for dense/long pages
  */
 class MangaPipeline(
@@ -39,12 +42,18 @@ class MangaPipeline(
     private val detector = BubbleDetector(context)
     private val ocrEngine = PpOcrEngine(context)
     private val nmtEngine = OnnxNmtEngine()
+    private val contextPrefs = context.getSharedPreferences(PREFS_CONTEXT, Context.MODE_PRIVATE)
+    private val contextLock = Any()
 
-    // Isolated rolling bilingual context per series profile
+    // Persistent isolated rolling bilingual context per series profile
     private val contextBySeries = mutableMapOf<String, ArrayDeque<ContextPair>>()
     private val resultCache = LinkedHashMap<Long, PipelineResult>(24, 0.75f, true)
     private val pageSessionSeq = AtomicLong(0L)
     private val activeSessionId = AtomicLong(0L)
+
+    init {
+        loadContextMemory()
+    }
 
     fun nextSessionId(): Long {
         val next = pageSessionSeq.incrementAndGet()
@@ -57,17 +66,80 @@ class MangaPipeline(
         LlamaBridge.cancelCurrent()
     }
 
+    fun getContextMemorySnapshot(seriesId: String): List<ContextPair> = synchronized(contextLock) {
+        contextBySeries[seriesId]?.toList().orEmpty()
+    }
+
     fun clearContextMemory(seriesId: String? = null) {
-        if (seriesId != null) {
-            contextBySeries.remove(seriesId)
-        } else {
-            contextBySeries.clear()
+        synchronized(contextLock) {
+            if (seriesId != null) {
+                contextBySeries.remove(seriesId)
+            } else {
+                contextBySeries.clear()
+            }
+            saveContextMemoryLocked()
         }
         resultCache.clear()
     }
 
-    private fun seriesContextDeque(seriesId: String): ArrayDeque<ContextPair> =
-        contextBySeries.getOrPut(seriesId) { ArrayDeque() }
+    private fun loadContextMemory() = synchronized(contextLock) {
+        val raw = contextPrefs.getString(KEY_SERIES_MAP, null) ?: return@synchronized
+        runCatching {
+            val root = JSONObject(raw)
+            val keys = root.keys()
+            while (keys.hasNext()) {
+                val sid = keys.next()
+                val arr = root.optJSONArray(sid) ?: continue
+                val deque = ArrayDeque<ContextPair>()
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val s = obj.optString("s").trim()
+                    val t = obj.optString("t").trim()
+                    if (s.isNotEmpty() && t.isNotEmpty()) {
+                        deque.addLast(ContextPair(s, t))
+                        while (deque.size > MAX_SERIES_CONTEXT) deque.removeFirst()
+                    }
+                }
+                if (deque.isNotEmpty()) contextBySeries[sid] = deque
+            }
+        }.onFailure { e ->
+            Log.w(TAG, "Failed to restore context memory: ${e.message}")
+        }
+    }
+
+    private fun saveContextMemoryLocked() {
+        runCatching {
+            val root = JSONObject()
+            for ((sid, deque) in contextBySeries) {
+                if (deque.isEmpty()) continue
+                val arr = JSONArray()
+                for (pair in deque) {
+                    arr.put(JSONObject().put("s", pair.source).put("t", pair.target))
+                }
+                root.put(sid, arr)
+            }
+            contextPrefs.edit().putString(KEY_SERIES_MAP, root.toString()).apply()
+        }.onFailure { e ->
+            Log.w(TAG, "Failed to persist context memory: ${e.message}")
+        }
+    }
+
+    private fun appendSeriesContext(seriesId: String, pairs: List<ContextPair>) {
+        if (pairs.isEmpty()) return
+        synchronized(contextLock) {
+            val deque = contextBySeries.getOrPut(seriesId) { ArrayDeque() }
+            for (p in pairs) {
+                if (p.source.isBlank() || p.target.isBlank()) continue
+                deque.addLast(p)
+                while (deque.size > MAX_SERIES_CONTEXT) deque.removeFirst()
+            }
+            saveContextMemoryLocked()
+        }
+    }
+
+    private fun effectiveTemp(settings: AppSettings): Float =
+        if (settings.temperature <= 0.01f) 0f
+        else maxOf(settings.temperature, settings.translationStyle.minDynamicTemp)
 
     suspend fun translatePage(
         bitmap: Bitmap,
@@ -101,7 +173,8 @@ class MangaPipeline(
             (settings.translationRunMode.ordinal.toLong() shl 48) xor
             settings.dualFastModelId.hashCode().toLong() xor
             settings.dualRefinedModelId.hashCode().toLong() xor
-            settings.activeLlmModelId.hashCode().toLong()
+            settings.activeLlmModelId.hashCode().toLong() xor
+            (java.lang.Float.floatToIntBits(settings.temperature).toLong() shl 8)
 
         if (useCache) {
             resultCache[cacheKey]?.let {
@@ -216,6 +289,8 @@ class MangaPipeline(
         var sumGenTok = 0
         var lastStopReason = ""
         var cpuBackend = ""
+        var usedContextCount = 0
+        var usedGlossaryCount = 0
         val deviceProfile = DeviceProfiler.inspect(context)
         val dynamicCtx = if (deviceProfile.totalRamMB >= 5500L) 1536 else 1024
         val threadsBatch = deviceProfile.cpuCores.coerceIn(4, 8)
@@ -332,9 +407,10 @@ class MangaPipeline(
                     listOf(llmUnits)
                 }
 
-                val seriesCtx = seriesContextDeque(settings.activeSeriesId)
-                var rollingContext = seriesCtx.toList()
+                var rollingContext = getContextMemorySnapshot(settings.activeSeriesId)
                 val promptLang = if (settings.sourceLang == Lang.AUTO) Lang.AUTO else settings.sourceLang
+                val runTemp = effectiveTemp(settings)
+                val promptGlossary = settings.glossary.take(MAX_GLOSSARY_ITEMS)
 
                 for ((ci, chunk) in chunks.withIndex()) {
                     val label = if (chunks.size > 1) {
@@ -345,9 +421,9 @@ class MangaPipeline(
                     onProgress?.invoke(label)
 
                     val expectedIds = chunk.map { it.bubble.id }
-                    val isSingleSentence = chunk.size == 1
-                    val promptContextLimit = if (isSingleSentence) minOf(ctxLimit, 3) else ctxLimit
-                    val promptGlossary = if (isSingleSentence) settings.glossary.take(8) else settings.glossary
+                    val chunkCtx = rollingContext.takeLast(ctxLimit)
+                    usedContextCount = maxOf(usedContextCount, chunkCtx.size)
+                    usedGlossaryCount = maxOf(usedGlossaryCount, promptGlossary.size)
                     val payload = PromptAdapters.buildBatchPrompt(
                         adapterId = activeSpec.promptAdapterId,
                         items = chunk,
@@ -356,7 +432,7 @@ class MangaPipeline(
                         style = settings.translationStyle,
                         customStyleNote = settings.customStyleNote,
                         glossary = promptGlossary,
-                        previousContext = rollingContext.takeLast(promptContextLimit)
+                        previousContext = chunkCtx
                     )
                     val maxTok = (chunk.sumOf { it.text.length } * 2 + 80).coerceIn(128, 680)
                     val rawOut = LlamaBridge.generate(
@@ -364,12 +440,12 @@ class MangaPipeline(
                         userPrompt = payload.userPrompt,
                         rawPromptBuilder = payload.rawBuilder,
                         maxTokens = maxTok,
-                        temperature = settings.temperature,
+                        temperature = runTemp,
                         stopWords = payload.stopWords,
                         idleUnloadMinutes = settings.idleUnloadMinutes
                     )
                     recordGenStats()
-                    Log.d(TAG, "Chunk ${ci + 1}/${chunks.size} [${activeSpec.promptAdapterId}/${settings.translationStyle.name}] raw:\n$rawOut")
+                    Log.d(TAG, "Chunk ${ci + 1}/${chunks.size} [${activeSpec.promptAdapterId}/${settings.translationStyle.name} T=$runTemp ctx=${chunkCtx.size}] raw:\n$rawOut")
                     groupTranslations.putAll(TranslationParser.parseBatchOutput(rawOut, expectedIds))
 
                     val missing = chunk.filter { !groupTranslations.containsKey(it.bubble.id) }
@@ -381,15 +457,15 @@ class MangaPipeline(
                             targetLang = settings.targetLang,
                             style = settings.translationStyle,
                             customStyleNote = settings.customStyleNote,
-                            glossary = settings.glossary.take(8),
-                            previousContext = rollingContext.takeLast(3)
+                            glossary = promptGlossary,
+                            previousContext = chunkCtx
                         )
                         val singleRaw = LlamaBridge.generate(
                             systemPrompt = sp.systemPrompt,
                             userPrompt = sp.userPrompt,
                             rawPromptBuilder = sp.rawBuilder,
                             maxTokens = (miss.text.length * 3 + 48).coerceIn(48, 240),
-                            temperature = settings.temperature,
+                            temperature = runTemp,
                             stopWords = sp.stopWords,
                             idleUnloadMinutes = settings.idleUnloadMinutes
                         )
@@ -423,7 +499,7 @@ class MangaPipeline(
                                 userPrompt = polishPayload.userPrompt,
                                 rawPromptBuilder = polishPayload.rawBuilder,
                                 maxTokens = (draftPairs.sumOf { it.second.second.length } * 2 + 80).coerceIn(128, 680),
-                                temperature = (settings.temperature * 0.8f).coerceAtLeast(0.10f),
+                                temperature = (runTemp * 0.8f).coerceAtLeast(0.10f),
                                 stopWords = polishPayload.stopWords,
                                 idleUnloadMinutes = settings.idleUnloadMinutes
                             )
@@ -442,11 +518,11 @@ class MangaPipeline(
                         val t = groupTranslations[item.bubble.id]?.trim().orEmpty()
                         if (t.isNotEmpty()) ContextPair(item.text, t) else null
                     }
-                    rollingContext = (rollingContext + chunkPairs).takeLast(8)
+                    rollingContext = (rollingContext + chunkPairs).takeLast(MAX_SERIES_CONTEXT)
 
                     if (chunks.size > 1 && ci < chunks.lastIndex && onPartialResult != null) {
                         val expandedPartial = SentenceMerger.expandTranslations(mergedGroups, groupTranslations)
-                        val partialBubbles = buildRenderedList(ocrItems, expandedPartial, bgSamples)
+                        val partialBubbles = buildRenderedList(ocrItems, expandedPartial, bgSamples, TranslationTier.REFINED)
                         if (partialBubbles.isNotEmpty()) {
                             val partialTps = if (sumDecodeMs > 0) sumGenTok * 1000f / sumDecodeMs else 0f
                             onPartialResult(
@@ -466,7 +542,9 @@ class MangaPipeline(
                                         genTok = sumGenTok,
                                         decodeTps = partialTps,
                                         stopReason = lastStopReason,
-                                        cpuBackend = cpuBackend
+                                        cpuBackend = cpuBackend,
+                                        contextCount = usedContextCount,
+                                        glossaryCount = usedGlossaryCount
                                     )
                                 )
                             )
@@ -481,14 +559,11 @@ class MangaPipeline(
         val initialTier = if (isNmtMode) TranslationTier.DRAFT else TranslationTier.REFINED
         val rendered = buildRenderedList(ocrItems, expandedTranslations, bgSamples, initialTier)
         if (warning == null && effectiveUnits.isNotEmpty() && !isNmtMode) {
-            val seriesCtx = seriesContextDeque(settings.activeSeriesId)
-            effectiveUnits.takeLast(8).forEach { unit ->
+            val newPairs = effectiveUnits.takeLast(MAX_SERIES_CONTEXT).mapNotNull { unit ->
                 val t = groupTranslations[unit.bubble.id]?.trim().orEmpty()
-                if (t.isNotEmpty()) {
-                    seriesCtx.addLast(ContextPair(unit.text, t))
-                    while (seriesCtx.size > 8) seriesCtx.removeFirst()
-                }
+                if (t.isNotEmpty()) ContextPair(unit.text, t) else null
             }
+            appendSeriesContext(settings.activeSeriesId, newPairs)
         }
 
         val totalMs = SystemClock.elapsedRealtime() - totalStart
@@ -517,7 +592,9 @@ class MangaPipeline(
             genTok = sumGenTok,
             decodeTps = decodeTps,
             stopReason = lastStopReason,
-            cpuBackend = cpuBackend
+            cpuBackend = cpuBackend,
+            contextCount = usedContextCount,
+            glossaryCount = usedGlossaryCount
         )
         val prepared = if (dualActive && rendered.isNotEmpty()) {
             PreparedPageContext(
@@ -593,6 +670,8 @@ class MangaPipeline(
         var sumGenTok = 0
         var lastStopReason = ""
         var cpuBackend = loadStats.backend
+        var usedContextCount = 0
+        var usedGlossaryCount = 0
 
         fun recordGenStats() {
             val st = LlamaBridge.lastStats()
@@ -607,9 +686,10 @@ class MangaPipeline(
         val groupTranslations = LinkedHashMap<Int, String>()
         val totalChars = llmUnits.sumOf { it.text.length }
         val chunks = if (llmUnits.size >= 5 || totalChars >= 120) llmUnits.chunked(4) else listOf(llmUnits)
-        val seriesCtx = seriesContextDeque(settings.activeSeriesId)
-        var rollingContext = seriesCtx.toList()
+        var rollingContext = getContextMemorySnapshot(settings.activeSeriesId)
         val promptLang = if (settings.sourceLang == Lang.AUTO) Lang.AUTO else settings.sourceLang
+        val runTemp = effectiveTemp(settings)
+        val promptGlossary = settings.glossary.take(MAX_GLOSSARY_ITEMS)
 
         for ((ci, chunk) in chunks.withIndex()) {
             if (activeSessionId.get() != prepared.sessionId) return@withContext null
@@ -618,7 +698,9 @@ class MangaPipeline(
                 else "后台精译 (${chunk.size} 句)…"
             )
             val expectedIds = chunk.map { it.bubble.id }
-            val isSingleSentence = chunk.size == 1
+            val chunkCtx = rollingContext.takeLast(ctxLimit)
+            usedContextCount = maxOf(usedContextCount, chunkCtx.size)
+            usedGlossaryCount = maxOf(usedGlossaryCount, promptGlossary.size)
             val payload = PromptAdapters.buildBatchPrompt(
                 adapterId = refinedSpec.promptAdapterId,
                 items = chunk,
@@ -626,8 +708,8 @@ class MangaPipeline(
                 targetLang = settings.targetLang,
                 style = settings.translationStyle,
                 customStyleNote = settings.customStyleNote,
-                glossary = if (isSingleSentence) settings.glossary.take(8) else settings.glossary,
-                previousContext = rollingContext.takeLast(if (isSingleSentence) minOf(ctxLimit, 3) else ctxLimit)
+                glossary = promptGlossary,
+                previousContext = chunkCtx
             )
             val maxTok = (chunk.sumOf { it.text.length } * 2 + 80).coerceIn(128, 680)
             val rawOut = LlamaBridge.generate(
@@ -635,7 +717,7 @@ class MangaPipeline(
                 userPrompt = payload.userPrompt,
                 rawPromptBuilder = payload.rawBuilder,
                 maxTokens = maxTok,
-                temperature = settings.temperature,
+                temperature = runTemp,
                 stopWords = payload.stopWords,
                 idleUnloadMinutes = settings.idleUnloadMinutes
             )
@@ -653,15 +735,15 @@ class MangaPipeline(
                     targetLang = settings.targetLang,
                     style = settings.translationStyle,
                     customStyleNote = settings.customStyleNote,
-                    glossary = settings.glossary.take(8),
-                    previousContext = rollingContext.takeLast(3)
+                    glossary = promptGlossary,
+                    previousContext = chunkCtx
                 )
                 val singleRaw = LlamaBridge.generate(
                     systemPrompt = sp.systemPrompt,
                     userPrompt = sp.userPrompt,
                     rawPromptBuilder = sp.rawBuilder,
                     maxTokens = (miss.text.length * 3 + 48).coerceIn(48, 240),
-                    temperature = settings.temperature,
+                    temperature = runTemp,
                     stopWords = sp.stopWords,
                     idleUnloadMinutes = settings.idleUnloadMinutes
                 )
@@ -690,7 +772,7 @@ class MangaPipeline(
                         userPrompt = polishPayload.userPrompt,
                         rawPromptBuilder = polishPayload.rawBuilder,
                         maxTokens = (draftPairs.sumOf { it.second.second.length } * 2 + 80).coerceIn(128, 680),
-                        temperature = (settings.temperature * 0.8f).coerceAtLeast(0.10f),
+                        temperature = (runTemp * 0.8f).coerceAtLeast(0.10f),
                         stopWords = polishPayload.stopWords,
                         idleUnloadMinutes = settings.idleUnloadMinutes
                     )
@@ -707,19 +789,17 @@ class MangaPipeline(
                 val t = groupTranslations[item.bubble.id]?.trim().orEmpty()
                 if (t.isNotEmpty()) ContextPair(item.text, t) else null
             }
-            rollingContext = (rollingContext + chunkPairs).takeLast(8)
+            rollingContext = (rollingContext + chunkPairs).takeLast(MAX_SERIES_CONTEXT)
         }
 
         if (activeSessionId.get() != prepared.sessionId) return@withContext null
         val expandedRefined = SentenceMerger.expandTranslations(mergedGroups, groupTranslations)
         if (llmUnits.isNotEmpty()) {
-            llmUnits.takeLast(8).forEach { unit ->
+            val newPairs = llmUnits.takeLast(MAX_SERIES_CONTEXT).mapNotNull { unit ->
                 val t = groupTranslations[unit.bubble.id]?.trim().orEmpty()
-                if (t.isNotEmpty()) {
-                    seriesCtx.addLast(ContextPair(unit.text, t))
-                    while (seriesCtx.size > 8) seriesCtx.removeFirst()
-                }
+                if (t.isNotEmpty()) ContextPair(unit.text, t) else null
             }
+            appendSeriesContext(settings.activeSeriesId, newPairs)
         }
 
         val refinedBubbles = prepared.baseBubbles.map { b ->
@@ -749,9 +829,105 @@ class MangaPipeline(
                 genTok = sumGenTok,
                 decodeTps = decodeTps,
                 stopReason = lastStopReason,
-                cpuBackend = cpuBackend
+                cpuBackend = cpuBackend,
+                contextCount = usedContextCount,
+                glossaryCount = usedGlossaryCount
             )
         )
+    }
+
+    /**
+     * Area-select multi-bubble translation: crops the dragged screen region,
+     * runs full bubble detection + reading order + OCR + active translation mode (SINGLE or DUAL_PARALLEL),
+     * falls back to single free-text OCR if 0 bubbles are detected inside the crop,
+     * and maps all returned boxes back into full-bitmap coordinates.
+     */
+    suspend fun translateArea(
+        bitmap: Bitmap,
+        region: RectF,
+        settings: AppSettings,
+        sessionId: Long = nextSessionId(),
+        onProgress: ((String) -> Unit)? = null,
+        onPartialResult: ((PipelineResult) -> Unit)? = null
+    ): PipelineResult = withContext(Dispatchers.Default) {
+        val l = region.left.roundToInt().coerceIn(0, (bitmap.width - 24).coerceAtLeast(0))
+        val t = region.top.roundToInt().coerceIn(0, (bitmap.height - 24).coerceAtLeast(0))
+        val r = region.right.roundToInt().coerceIn((l + 24).coerceAtMost(bitmap.width), bitmap.width)
+        val b = region.bottom.roundToInt().coerceIn((t + 24).coerceAtMost(bitmap.height), bitmap.height)
+        val w = (r - l).coerceAtLeast(1)
+        val h = (b - t).coerceAtLeast(1)
+
+        if (w < 24 || h < 24) {
+            return@withContext PipelineResult(
+                bubbles = emptyList(),
+                timing = PipelineTiming(),
+                warning = "框选范围太小，请拉大一些再试"
+            )
+        }
+
+        val ox = l.toFloat()
+        val oy = t.toFloat()
+        val cropBmp = Bitmap.createBitmap(bitmap, l, t, w, h)
+        try {
+            onProgress?.invoke("定位框选区域内气泡…")
+            val subResult = translatePage(
+                bitmap = cropBmp,
+                settings = settings,
+                useCache = false,
+                sessionId = sessionId,
+                onProgress = onProgress,
+                onPartialResult = onPartialResult?.let { cb ->
+                    { partial -> cb(offsetResult(partial, ox, oy)) }
+                }
+            )
+            if (subResult.bubbles.isNotEmpty()) {
+                return@withContext offsetResult(subResult, ox, oy)
+            }
+
+            // Fallback: user dragged a tight box around unbubbled / dark-panel caption text
+            onProgress?.invoke("按整框文字识别翻译…")
+            val fallbackRect = RectF(l.toFloat(), t.toFloat(), r.toFloat(), b.toFloat())
+            val single = translateRegion(bitmap, fallbackRect, settings, bubbleId = 1)
+            if (single != null) {
+                return@withContext PipelineResult(
+                    bubbles = listOf(single),
+                    timing = subResult.timing.copy(
+                        bubbleCount = 1,
+                        modelName = "${subResult.timing.modelName.ifBlank { "整框翻译" }} · 整框"
+                    )
+                )
+            }
+            subResult.copy(warning = subResult.warning ?: "框选范围内未识别到有效文字")
+        } finally {
+            cropBmp.recycle()
+        }
+    }
+
+    private fun offsetRect(src: RectF, dx: Float, dy: Float): RectF =
+        RectF(src.left + dx, src.top + dy, src.right + dx, src.bottom + dy)
+
+    private fun offsetBubble(b: TranslatedBubble, dx: Float, dy: Float): TranslatedBubble =
+        b.copy(
+            textBox = offsetRect(b.textBox, dx, dy),
+            bubbleBox = b.bubbleBox?.let { offsetRect(it, dx, dy) }
+        )
+
+    private fun offsetResult(res: PipelineResult, dx: Float, dy: Float): PipelineResult {
+        val shiftedBubbles = res.bubbles.map { offsetBubble(it, dx, dy) }
+        val shiftedPrepared = res.preparedForRefine?.let { prep ->
+            prep.copy(
+                ocrItems = prep.ocrItems.map { item ->
+                    item.copy(
+                        bubble = item.bubble.copy(
+                            textBox = offsetRect(item.bubble.textBox, dx, dy),
+                            bubbleBox = item.bubble.bubbleBox?.let { offsetRect(it, dx, dy) }
+                        )
+                    )
+                },
+                baseBubbles = prep.baseBubbles.map { offsetBubble(it, dx, dy) }
+            )
+        }
+        return res.copy(bubbles = shiftedBubbles, preparedForRefine = shiftedPrepared)
     }
 
     /**
@@ -869,7 +1045,8 @@ class MangaPipeline(
         if (!LlamaBridge.ensureLoaded(file, nCtx = dynamicCtx, nThreads = settings.llmThreads, nThreadsBatch = threadsBatch, idleUnloadMinutes = settings.idleUnloadMinutes)) {
             return sourceText
         }
-        val ctx = seriesContextDeque(settings.activeSeriesId).toList().takeLast(3)
+        val ctxLimit = if (prof.totalRamMB >= 5500L) 6 else 4
+        val ctx = getContextMemorySnapshot(settings.activeSeriesId).takeLast(ctxLimit)
         val sp = PromptAdapters.buildSingleRetryPrompt(
             adapterId = activeSpec.promptAdapterId,
             text = sourceText,
@@ -877,7 +1054,7 @@ class MangaPipeline(
             targetLang = settings.targetLang,
             style = settings.translationStyle,
             customStyleNote = settings.customStyleNote,
-            glossary = settings.glossary.take(8),
+            glossary = settings.glossary.take(MAX_GLOSSARY_ITEMS),
             previousContext = ctx
         )
         val raw = LlamaBridge.generate(
@@ -885,7 +1062,7 @@ class MangaPipeline(
             userPrompt = sp.userPrompt,
             rawPromptBuilder = sp.rawBuilder,
             maxTokens = (sourceText.length * 3 + 48).coerceIn(48, 240),
-            temperature = settings.temperature,
+            temperature = effectiveTemp(settings),
             stopWords = sp.stopWords,
             idleUnloadMinutes = settings.idleUnloadMinutes
         )
@@ -909,7 +1086,8 @@ class MangaPipeline(
         if (!LlamaBridge.ensureLoaded(file, nCtx = dynamicCtx, nThreads = settings.llmThreads, nThreadsBatch = threadsBatch, idleUnloadMinutes = settings.idleUnloadMinutes)) {
             return sourceText
         }
-        val ctx = seriesContextDeque(settings.activeSeriesId).toList().takeLast(3)
+        val ctxLimit = if (prof.totalRamMB >= 5500L) 6 else 4
+        val ctx = getContextMemorySnapshot(settings.activeSeriesId).takeLast(ctxLimit)
         val sp = PromptAdapters.buildSingleRetryPrompt(
             adapterId = activeSpec.promptAdapterId,
             text = sourceText,
@@ -917,7 +1095,7 @@ class MangaPipeline(
             targetLang = settings.targetLang,
             style = settings.translationStyle,
             customStyleNote = settings.customStyleNote,
-            glossary = settings.glossary.take(8),
+            glossary = settings.glossary.take(MAX_GLOSSARY_ITEMS),
             previousContext = ctx
         )
         val raw = LlamaBridge.generate(
@@ -925,7 +1103,7 @@ class MangaPipeline(
             userPrompt = sp.userPrompt,
             rawPromptBuilder = sp.rawBuilder,
             maxTokens = (sourceText.length * 3 + 48).coerceIn(48, 240),
-            temperature = settings.temperature,
+            temperature = effectiveTemp(settings),
             stopWords = sp.stopWords,
             idleUnloadMinutes = settings.idleUnloadMinutes
         )
@@ -978,5 +1156,9 @@ class MangaPipeline(
 
     companion object {
         private const val TAG = "MangaPipeline"
+        private const val PREFS_CONTEXT = "mangalens_context_memory"
+        private const val KEY_SERIES_MAP = "series_pairs_json"
+        private const val MAX_SERIES_CONTEXT = 8
+        private const val MAX_GLOSSARY_ITEMS = 15
     }
 }
