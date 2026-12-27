@@ -1,19 +1,21 @@
 package com.mangalens.app.ui.theme
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -21,111 +23,131 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mangalens.app.core.ThemeMode
 
-// Editorial Paper & Ink palette inspired by Mihon / Kotatsu / ReadYou
-// Light: Warm archival paper + slate ink blue
-private val PaperBg = Color(0xFFFAF9F6)
-private val PaperSurfaceLow = Color(0xFFF3F1EC)
-private val PaperSurface = Color(0xFFECE9E2)
-private val PaperSurfaceHigh = Color(0xFFE4E0D8)
-private val InkText = Color(0xFF1C1B19)
-private val InkMuted = Color(0xFF66625B)
-private val InkOutline = Color(0xFFD5D0C7)
-private val SlateBlue = Color(0xFF2B4C7E)
-private val SlateBlueContainer = Color(0xFFDCE5F2)
-private val SlateBlueOnContainer = Color(0xFF162C4E)
+/**
+ * Mochi / iOS 26 semantic palette:
+ * - Light: Crisp cool grouped canvas (#F2F2F7) + elevated pure-white cards (#FFFFFF) + cobalt accent (#0A66FF)
+ * - Dark (OLED Pure Black default): #000000 canvas + #1C1C1E elevated grouped cards + luminous #409CFF accent
+ */
+private val MochiBlueLight = Color(0xFF0A66FF)
+private val MochiBlueContainerLight = Color(0xFFE5F0FF)
+private val MochiBlueOnContainerLight = Color(0xFF0842A6)
+private val MochiBlueDark = Color(0xFF409CFF)
+private val MochiBlueContainerDark = Color(0xFF142A4A)
+private val MochiBlueOnContainerDark = Color(0xFFD6E9FF)
 
-// Dark: Warm charcoal (not neon navy) + muted mist blue
-private val CharcoalBg = Color(0xFF121211)
-private val CharcoalSurfaceLow = Color(0xFF1A1A18)
-private val CharcoalSurface = Color(0xFF21211F)
-private val CharcoalSurfaceHigh = Color(0xFF2B2B28)
-private val PaperText = Color(0xFFEAE7E1)
-private val PaperMuted = Color(0xFF9C978E)
-private val CharcoalOutline = Color(0xFF34332F)
-private val MistBlue = Color(0xFF9BB6DE)
-private val MistBlueContainer = Color(0xFF273850)
-private val MistBlueOnContainer = Color(0xFFDCE7F7)
+// iOS 26 grouped surfaces
+private val LightGroupedBg = Color(0xFFF2F2F7)
+private val LightCard = Color(0xFFFFFFFF)
+private val LightFill = Color(0xFFE9E9EE)
+private val LightFillHigh = Color(0xFFDFDFE6)
+private val LightLabel = Color(0xFF000000)
+private val LightSecondaryLabel = Color(0xFF6C6C70)
+private val LightSeparator = Color(0x283C3C43)
 
-val StatusOkLight = Color(0xFF2A6F4E)
-val StatusOkDark = Color(0xFF7AC69E)
-val StatusOkBgLight = Color(0xFFDCEEE4)
-val StatusOkBgDark = Color(0xFF1F382B)
-val StatusWarnLight = Color(0xFF9A6700)
-val StatusWarnDark = Color(0xFFE2B761)
-val StatusWarnBgLight = Color(0xFFF6EBD0)
-val StatusWarnBgDark = Color(0xFF3A301A)
-val StatusDangerLight = Color(0xFFB33A3A)
-val StatusDangerDark = Color(0xFFE58B8B)
+private val DarkOledBg = Color(0xFF000000)
+private val DarkOledCard = Color(0xFF1C1C1E)
+private val DarkOledFill = Color(0xFF2C2C2E)
+private val DarkOledFillHigh = Color(0xFF3A3A3C)
+private val DarkGraphiteBg = Color(0xFF0F1115)
+private val DarkGraphiteCard = Color(0xFF191C22)
+private val DarkGraphiteFill = Color(0xFF262A33)
+private val DarkGraphiteFillHigh = Color(0xFF333844)
+private val DarkLabel = Color(0xFFFFFFFF)
+private val DarkSecondaryLabel = Color(0xFF98989F)
+private val DarkSeparator = Color(0x2EEBEBF5)
 
-private val LightColors = lightColorScheme(
-    primary = SlateBlue,
+// Status & icon-tile accent hues (restrained iOS 26 semantic palette)
+val StatusOkLight = Color(0xFF1F8A4C)
+val StatusOkDark = Color(0xFF32D74B)
+val StatusOkBgLight = Color(0xFFE2F5EA)
+val StatusOkBgDark = Color(0xFF183321)
+val StatusWarnLight = Color(0xFFC26D00)
+val StatusWarnDark = Color(0xFFFFB340)
+val StatusWarnBgLight = Color(0xFFFFF1DC)
+val StatusWarnBgDark = Color(0xFF3B2B14)
+val StatusDangerLight = Color(0xFFD92D20)
+val StatusDangerDark = Color(0xFFFF453A)
+
+val TileBlue = Color(0xFF0A84FF)
+val TileIndigo = Color(0xFF5E5CE6)
+val TilePurple = Color(0xFFBF5AF2)
+val TileTeal = Color(0xFF30B0C7)
+val TileGreen = Color(0xFF30D158)
+val TileOrange = Color(0xFFFF9F0A)
+val TileRose = Color(0xFFFF375F)
+val TileSlate = Color(0xFF636366)
+
+private val MochiLightColors = lightColorScheme(
+    primary = MochiBlueLight,
     onPrimary = Color.White,
-    primaryContainer = SlateBlueContainer,
-    onPrimaryContainer = SlateBlueOnContainer,
-    secondary = Color(0xFF55606E),
+    primaryContainer = MochiBlueContainerLight,
+    onPrimaryContainer = MochiBlueOnContainerLight,
+    secondary = Color(0xFF5A6577),
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE4E8EE),
-    onSecondaryContainer = Color(0xFF1F2733),
-    background = PaperBg,
-    onBackground = InkText,
-    surface = PaperBg,
-    onSurface = InkText,
-    surfaceVariant = PaperSurface,
-    onSurfaceVariant = InkMuted,
-    surfaceContainerLowest = Color.White,
-    surfaceContainerLow = PaperSurfaceLow,
-    surfaceContainer = PaperSurface,
-    surfaceContainerHigh = PaperSurfaceHigh,
-    surfaceContainerHighest = Color(0xFFDDD8CF),
-    outline = Color(0xFF8C867C),
-    outlineVariant = InkOutline,
+    secondaryContainer = Color(0xFFE8ECF2),
+    onSecondaryContainer = Color(0xFF1E293B),
+    background = LightGroupedBg,
+    onBackground = LightLabel,
+    surface = LightGroupedBg,
+    onSurface = LightLabel,
+    surfaceVariant = LightFill,
+    onSurfaceVariant = LightSecondaryLabel,
+    surfaceContainerLowest = LightCard,
+    surfaceContainerLow = LightCard,
+    surfaceContainer = LightFill,
+    surfaceContainerHigh = LightFillHigh,
+    surfaceContainerHighest = Color(0xFFD4D4DC),
+    outline = Color(0xFF8E8E93),
+    outlineVariant = LightSeparator,
     error = StatusDangerLight,
     onError = Color.White
 )
 
-private val DarkColors = darkColorScheme(
-    primary = MistBlue,
-    onPrimary = Color(0xFF132640),
-    primaryContainer = MistBlueContainer,
-    onPrimaryContainer = MistBlueOnContainer,
-    secondary = Color(0xFFB6C0CF),
-    onSecondary = Color(0xFF222A36),
-    secondaryContainer = Color(0xFF2C313A),
-    onSecondaryContainer = Color(0xFFDCE2EC),
-    background = CharcoalBg,
-    onBackground = PaperText,
-    surface = CharcoalBg,
-    onSurface = PaperText,
-    surfaceVariant = CharcoalSurface,
-    onSurfaceVariant = PaperMuted,
-    surfaceContainerLowest = Color(0xFF0C0C0B),
-    surfaceContainerLow = CharcoalSurfaceLow,
-    surfaceContainer = CharcoalSurface,
-    surfaceContainerHigh = CharcoalSurfaceHigh,
-    surfaceContainerHighest = Color(0xFF363532),
-    outline = Color(0xFF6E6B64),
-    outlineVariant = CharcoalOutline,
+private fun buildDarkColors(pureBlack: Boolean) = darkColorScheme(
+    primary = MochiBlueDark,
+    onPrimary = Color(0xFF001C3D),
+    primaryContainer = MochiBlueContainerDark,
+    onPrimaryContainer = MochiBlueOnContainerDark,
+    secondary = Color(0xFFAEAEB2),
+    onSecondary = Color(0xFF1C1C1E),
+    secondaryContainer = if (pureBlack) DarkOledFill else DarkGraphiteFill,
+    onSecondaryContainer = Color(0xFFE5E5EA),
+    background = if (pureBlack) DarkOledBg else DarkGraphiteBg,
+    onBackground = DarkLabel,
+    surface = if (pureBlack) DarkOledBg else DarkGraphiteBg,
+    onSurface = DarkLabel,
+    surfaceVariant = if (pureBlack) DarkOledFill else DarkGraphiteFill,
+    onSurfaceVariant = DarkSecondaryLabel,
+    surfaceContainerLowest = if (pureBlack) Color(0xFF0E0E10) else Color(0xFF14161B),
+    surfaceContainerLow = if (pureBlack) DarkOledCard else DarkGraphiteCard,
+    surfaceContainer = if (pureBlack) DarkOledFill else DarkGraphiteFill,
+    surfaceContainerHigh = if (pureBlack) DarkOledFillHigh else DarkGraphiteFillHigh,
+    surfaceContainerHighest = if (pureBlack) Color(0xFF48484A) else Color(0xFF404654),
+    outline = Color(0xFF636366),
+    outlineVariant = DarkSeparator,
     error = StatusDangerDark,
-    onError = Color(0xFF421414)
+    onError = Color(0xFF3E0A07)
 )
 
-private val EditorialTypography = Typography(
-    headlineLarge = TextStyle(fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
-    headlineMedium = TextStyle(fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp),
-    titleLarge = TextStyle(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp),
-    titleMedium = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold),
-    titleSmall = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
-    bodyLarge = TextStyle(fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.Normal),
-    bodyMedium = TextStyle(fontSize = 13.5.sp, lineHeight = 20.sp, fontWeight = FontWeight.Normal),
-    bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 17.sp, fontWeight = FontWeight.Normal),
-    labelLarge = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
-    labelMedium = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp),
-    labelSmall = TextStyle(fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium)
+private val MochiTypography = Typography(
+    headlineLarge = TextStyle(fontSize = 34.sp, lineHeight = 40.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.7).sp),
+    headlineMedium = TextStyle(fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp),
+    titleLarge = TextStyle(fontSize = 21.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp),
+    titleMedium = TextStyle(fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp),
+    titleSmall = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.1).sp),
+    bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 23.sp, fontWeight = FontWeight.Normal),
+    bodyMedium = TextStyle(fontSize = 14.5.sp, lineHeight = 20.sp, fontWeight = FontWeight.Normal),
+    bodySmall = TextStyle(fontSize = 12.5.sp, lineHeight = 17.sp, fontWeight = FontWeight.Normal),
+    labelLarge = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
+    labelMedium = TextStyle(fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.1.sp),
+    labelSmall = TextStyle(fontSize = 11.5.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium)
 )
 
 @Composable
 fun MangaLensTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
+    pureBlackDark: Boolean = true,
+    glassMaterialEnabled: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val dark = when (themeMode) {
@@ -133,32 +155,37 @@ fun MangaLensTheme(
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
-    MaterialTheme(
-        colorScheme = if (dark) DarkColors else LightColors,
-        typography = EditorialTypography,
-        content = content
-    )
+    CompositionLocalProvider(LocalMochiGlassEnabled provides glassMaterialEnabled) {
+        MaterialTheme(
+            colorScheme = if (dark) buildDarkColors(pureBlackDark) else MochiLightColors,
+            typography = MochiTypography,
+            content = content
+        )
+    }
 }
 
 /**
- * Clean flat Material 3 tonal section card with concentric-friendly radius and restrained hairline stroke.
+ * Mochi / iOS 26 elevated solid grouped section card with G2 continuous corners.
+ * Pure solid tonal elevation over grouped canvas (no muddy borders or nested fake glass).
  */
 @Composable
 fun SectionCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = MotionTokens.CardCorner,
+    shape: Shape = MochiShapes.section,
+    cornerRadius: Dp? = null,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
-    bordered: Boolean = true,
+    bordered: Boolean = false,
     contentPadding: Dp = 0.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val resolvedShape = cornerRadius?.let { G2RoundedCornerShape(it) } ?: shape
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(cornerRadius),
+        shape = resolvedShape,
         color = containerColor,
         tonalElevation = 0.dp,
         border = if (bordered) {
-            androidx.compose.foundation.BorderStroke(0.65.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f))
+            BorderStroke(0.55.dp, MaterialTheme.colorScheme.outlineVariant)
         } else null
     ) {
         Column(

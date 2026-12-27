@@ -23,6 +23,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -39,8 +41,11 @@ import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -51,8 +56,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import com.mangalens.app.core.DeviceProfiler
+import com.mangalens.app.core.ThemeMode
 import com.mangalens.app.service.ScreenCaptureService
 import com.mangalens.app.ui.DebugTestScreen
 import com.mangalens.app.ui.HomeScreen
@@ -61,9 +69,13 @@ import com.mangalens.app.ui.OnboardingScreen
 import com.mangalens.app.ui.SettingsScreen
 import com.mangalens.app.ui.components.CapsuleNavItem
 import com.mangalens.app.ui.components.FloatingCapsuleNavBar
+import com.mangalens.app.ui.components.MochiCompactFloatingTopBar
 import com.mangalens.app.ui.components.SplashIntroOverlay
+import com.mangalens.app.ui.theme.LocalMochiBackdrop
 import com.mangalens.app.ui.theme.MangaLensTheme
 import com.mangalens.app.ui.theme.MotionTokens
+import com.mangalens.app.ui.theme.mochiBackdropSource
+import com.mangalens.app.ui.theme.rememberMochiBackdrop
 import com.mangalens.app.ui.theme.rememberReduceMotion
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -149,9 +161,38 @@ class MainActivity : ComponentActivity() {
                 app.modelRegistry.getInstalledRefinedSpec(settings.dualRefinedModelId)
             }
 
-            MangaLensTheme(themeMode = settings.themeMode) {
+            val showCompactTopBar by remember {
+                derivedStateOf {
+                    when (selectedTab) {
+                        0 -> homeScroll.value > 96
+                        1 -> modelsListState.firstVisibleItemIndex > 0 || modelsListState.firstVisibleItemScrollOffset > 96
+                        2 -> debugScroll.value > 96
+                        else -> settingsScroll.value > 96
+                    }
+                }
+            }
+
+            val isDarkNow = when (settings.themeMode) {
+                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
+            val rootView = LocalView.current
+            SideEffect {
+                WindowCompat.getInsetsController(window, rootView).apply {
+                    isAppearanceLightStatusBars = !isDarkNow
+                    isAppearanceLightNavigationBars = !isDarkNow
+                }
+            }
+
+            MangaLensTheme(
+                themeMode = settings.themeMode,
+                pureBlackDark = settings.pureBlackDark,
+                glassMaterialEnabled = settings.glassMaterialEnabled
+            ) {
                 val cs = MaterialTheme.colorScheme
                 val reduceMotion = rememberReduceMotion()
+                val mochiBackdrop = rememberMochiBackdrop()
 
                 val notifLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.RequestPermission()
@@ -203,12 +244,21 @@ class MainActivity : ComponentActivity() {
                             }
                         )
                     } else {
-                        Surface(
-                            modifier = Modifier.fillMaxSize(),
-                            color = cs.background
-                        ) {
-                            Box(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
-                                AnimatedContent(
+                        CompositionLocalProvider(LocalMochiBackdrop provides mochiBackdrop) {
+                            Surface(
+                                modifier = Modifier.fillMaxSize(),
+                                color = cs.background
+                            ) {
+                                Box(modifier = Modifier.fillMaxSize()) {
+                                    // Recorded live backdrop source (floating glass chrome lives OUTSIDE this node)
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(cs.background)
+                                            .mochiBackdropSource(mochiBackdrop)
+                                            .statusBarsPadding()
+                                    ) {
+                                        AnimatedContent(
                                     targetState = selectedTab,
                                     transitionSpec = {
                                         if (reduceMotion) {
@@ -358,26 +408,37 @@ class MainActivity : ComponentActivity() {
                                         )
                                     }
                                 }
+                                    }
 
-                                // Floating Capsule Navigation Bar with scroll-to-collapse & reselect-to-top
-                                FloatingCapsuleNavBar(
-                                    items = NavItems,
-                                    selectedIndex = selectedTab,
-                                    collapsed = navCollapsed,
-                                    onSelect = { selectedTab = it },
-                                    onReselect = { tab ->
-                                        navCollapsed = false
-                                        uiScope.launch {
-                                            when (tab) {
-                                                0 -> homeScroll.animateScrollTo(0)
-                                                1 -> modelsListState.animateScrollToItem(0)
-                                                2 -> debugScroll.animateScrollTo(0)
-                                                else -> settingsScroll.animateScrollTo(0)
+                                    // Collapsing frosted glass compact header appearing smoothly on scroll
+                                    MochiCompactFloatingTopBar(
+                                        title = NavItems[selectedTab].label,
+                                        visible = showCompactTopBar,
+                                        modifier = Modifier
+                                            .align(Alignment.TopCenter)
+                                            .statusBarsPadding()
+                                    )
+
+                                    // Floating Liquid Glass Capsule Tab Bar
+                                    FloatingCapsuleNavBar(
+                                        items = NavItems,
+                                        selectedIndex = selectedTab,
+                                        collapsed = navCollapsed,
+                                        onSelect = { selectedTab = it },
+                                        onReselect = { tab ->
+                                            navCollapsed = false
+                                            uiScope.launch {
+                                                when (tab) {
+                                                    0 -> homeScroll.animateScrollTo(0)
+                                                    1 -> modelsListState.animateScrollToItem(0)
+                                                    2 -> debugScroll.animateScrollTo(0)
+                                                    else -> settingsScroll.animateScrollTo(0)
+                                                }
                                             }
-                                        }
-                                    },
-                                    modifier = Modifier.align(Alignment.BottomCenter)
-                                )
+                                        },
+                                        modifier = Modifier.align(Alignment.BottomCenter)
+                                    )
+                                }
                             }
                         }
                     }

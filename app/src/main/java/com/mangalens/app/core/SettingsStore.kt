@@ -23,6 +23,8 @@ data class AppSettings(
     val autoClearOnScroll: Boolean = true,
     val autoTranslateOnScroll: Boolean = false,
     val dimIdleBall: Boolean = true,
+    val glassMaterialEnabled: Boolean = true,
+    val pureBlackDark: Boolean = true,
     val showOriginalBorderHint: Boolean = false,
     val idleUnloadMinutes: Int = 10,
     val activeLlmModelId: String = "tx-hymt3-1.8b-q4km",
@@ -134,6 +136,8 @@ class SettingsStore(context: Context) {
             autoClearOnScroll = prefs.getBoolean("auto_clear_on_scroll", true),
             autoTranslateOnScroll = prefs.getBoolean("auto_translate_on_scroll", false),
             dimIdleBall = prefs.getBoolean("dim_idle_ball", true),
+            glassMaterialEnabled = prefs.getBoolean("glass_material_enabled", true),
+            pureBlackDark = prefs.getBoolean("pure_black_dark", true),
             showOriginalBorderHint = prefs.getBoolean("show_border_hint", false),
             idleUnloadMinutes = prefs.getInt("idle_unload_min", 10),
             activeLlmModelId = prefs.getString("active_llm_id", "tx-hymt3-1.8b-q4km") ?: "tx-hymt3-1.8b-q4km",
@@ -185,6 +189,8 @@ class SettingsStore(context: Context) {
             .putBoolean("auto_clear_on_scroll", next.autoClearOnScroll)
             .putBoolean("auto_translate_on_scroll", next.autoTranslateOnScroll)
             .putBoolean("dim_idle_ball", next.dimIdleBall)
+            .putBoolean("glass_material_enabled", next.glassMaterialEnabled)
+            .putBoolean("pure_black_dark", next.pureBlackDark)
             .putBoolean("show_border_hint", next.showOriginalBorderHint)
             .putInt("idle_unload_min", next.idleUnloadMinutes)
             .putString("active_llm_id", next.activeLlmModelId)

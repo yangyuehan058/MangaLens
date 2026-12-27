@@ -230,6 +230,16 @@ class MangaPipeline(
         val bgSamples = ocrItems.associate { item ->
             item.bubble.id to BitmapUtils.sampleBackground(bitmap, item.bubble.textBox, item.bubble.bubbleBox)
         }
+        val bubbleMasks = ocrItems.associate { item ->
+            val bg = bgSamples[item.bubble.id]!!
+            item.bubble.id to BubbleMasker.compute(
+                src = bitmap,
+                textBox = item.bubble.textBox,
+                bubbleBox = item.bubble.bubbleBox,
+                bgSample = bg,
+                isFreeText = item.bubble.isFreeText
+            )
+        }
 
         val detectedScriptHint = if (settings.sourceLang == Lang.AUTO) {
             detectDominantLang(ocrItems.joinToString(" ") { it.text })
@@ -353,7 +363,7 @@ class MangaPipeline(
                 // Stream each bubble onto screen as soon as it finishes (~0.2-0.4s first token feel!)
                 if (onPartialResult != null && groupTranslations.size < effectiveUnits.size) {
                     val partialExpanded = SentenceMerger.expandTranslations(effectiveGroups, groupTranslations)
-                    val partialList = buildRenderedList(ocrItems, partialExpanded, bgSamples, TranslationTier.DRAFT)
+                    val partialList = buildRenderedList(ocrItems, partialExpanded, bgSamples, bubbleMasks, TranslationTier.DRAFT)
                     if (partialList.isNotEmpty() && activeSessionId.get() == sessionId) {
                         val partialTps = if (sumDecodeMs > 0) sumGenTok * 1000f / sumDecodeMs else 0f
                         onPartialResult(
@@ -522,7 +532,7 @@ class MangaPipeline(
 
                     if (chunks.size > 1 && ci < chunks.lastIndex && onPartialResult != null) {
                         val expandedPartial = SentenceMerger.expandTranslations(mergedGroups, groupTranslations)
-                        val partialBubbles = buildRenderedList(ocrItems, expandedPartial, bgSamples, TranslationTier.REFINED)
+                        val partialBubbles = buildRenderedList(ocrItems, expandedPartial, bgSamples, bubbleMasks, TranslationTier.REFINED)
                         if (partialBubbles.isNotEmpty()) {
                             val partialTps = if (sumDecodeMs > 0) sumGenTok * 1000f / sumDecodeMs else 0f
                             onPartialResult(
@@ -557,7 +567,7 @@ class MangaPipeline(
 
         val expandedTranslations = SentenceMerger.expandTranslations(effectiveGroups, groupTranslations)
         val initialTier = if (isNmtMode) TranslationTier.DRAFT else TranslationTier.REFINED
-        val rendered = buildRenderedList(ocrItems, expandedTranslations, bgSamples, initialTier)
+        val rendered = buildRenderedList(ocrItems, expandedTranslations, bgSamples, bubbleMasks, initialTier)
         if (warning == null && effectiveUnits.isNotEmpty() && !isNmtMode) {
             val newPairs = effectiveUnits.takeLast(MAX_SERIES_CONTEXT).mapNotNull { unit ->
                 val t = groupTranslations[unit.bubble.id]?.trim().orEmpty()
@@ -909,7 +919,9 @@ class MangaPipeline(
     private fun offsetBubble(b: TranslatedBubble, dx: Float, dy: Float): TranslatedBubble =
         b.copy(
             textBox = offsetRect(b.textBox, dx, dy),
-            bubbleBox = b.bubbleBox?.let { offsetRect(it, dx, dy) }
+            bubbleBox = b.bubbleBox?.let { offsetRect(it, dx, dy) },
+            maskRect = b.maskRect?.let { offsetRect(it, dx, dy) },
+            innerTextRect = b.innerTextRect?.let { offsetRect(it, dx, dy) }
         )
 
     private fun offsetResult(res: PipelineResult, dx: Float, dy: Float): PipelineResult {
@@ -958,6 +970,7 @@ class MangaPipeline(
 
         val translated = retranslateSingle(cleanedText, settings)
         val bg = BitmapUtils.sampleBackground(bitmap, safeRect, null)
+        val mask = BubbleMasker.compute(bitmap, safeRect, null, bg, isFreeText = true)
         TranslatedBubble(
             id = bubbleId,
             textBox = safeRect,
@@ -967,7 +980,10 @@ class MangaPipeline(
             sourceText = cleanedText,
             translatedText = translated,
             ocrConfidence = ocrItem.confidence,
-            bgSample = bg
+            bgSample = bg,
+            maskRect = mask.maskRect,
+            innerTextRect = mask.innerTextRect,
+            maskBitmap = mask.maskBitmap
         )
     }
 
@@ -986,11 +1002,13 @@ class MangaPipeline(
         ocrItems: List<OcrItem>,
         translations: Map<Int, String>,
         bgSamples: Map<Int, com.mangalens.app.core.BgSample>,
+        bubbleMasks: Map<Int, BubbleMaskResult>,
         tier: TranslationTier = TranslationTier.DRAFT
     ): List<TranslatedBubble> = ocrItems.mapNotNull { item ->
         val translated = translations[item.bubble.id]?.trim().orEmpty()
         if (translated.isEmpty()) return@mapNotNull null
         val bg = bgSamples[item.bubble.id] ?: return@mapNotNull null
+        val mask = bubbleMasks[item.bubble.id]
         TranslatedBubble(
             id = item.bubble.id,
             textBox = item.bubble.textBox,
@@ -1003,7 +1021,10 @@ class MangaPipeline(
             bgSample = bg,
             draftText = translated,
             refinedText = if (tier == TranslationTier.REFINED) translated else null,
-            tier = tier
+            tier = tier,
+            maskRect = mask?.maskRect,
+            innerTextRect = mask?.innerTextRect,
+            maskBitmap = mask?.maskBitmap
         )
     }
 

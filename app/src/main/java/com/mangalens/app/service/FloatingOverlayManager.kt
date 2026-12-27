@@ -638,6 +638,7 @@ class FloatingOverlayManager(
 
             view.sourceBitmapWidth = srcW
             view.sourceBitmapHeight = srcH
+            view.isFullScreenOverlay = true
             view.layoutStyle = currentLayoutStyle
             view.freeTextStyle = currentFreeTextStyle
             view.showBorderHint = showBorderHint
@@ -701,22 +702,22 @@ class FloatingOverlayManager(
         handler.removeCallbacks(dimBallRunnable)
         ballView?.animate()?.alpha(1f)?.setDuration(100L)?.start()
 
-        val cardBg = Color.argb(242, 26, 26, 24)
-        val surfacePill = Color.argb(255, 38, 38, 35)
+        val cardBg = Color.argb(232, 28, 28, 30)
+        val surfacePill = Color.argb(255, 44, 44, 46)
         val strokeSubtle = Color.argb(46, 255, 255, 255)
-        val accentFill = Color.rgb(48, 84, 138)
-        val accentTintBg = Color.argb(255, 36, 52, 74)
-        val accentStroke = Color.argb(150, 155, 182, 222)
-        val textPrimary = Color.rgb(238, 235, 229)
-        val textSecondary = Color.rgb(164, 159, 150)
-        val textAccent = Color.rgb(198, 218, 248)
-        val textDanger = Color.rgb(230, 150, 150)
+        val accentFill = Color.rgb(10, 132, 255)
+        val accentTintBg = Color.argb(255, 20, 42, 74)
+        val accentStroke = Color.argb(165, 64, 156, 255)
+        val textPrimary = Color.rgb(255, 255, 255)
+        val textSecondary = Color.rgb(152, 152, 159)
+        val textAccent = Color.rgb(112, 184, 255)
+        val textDanger = Color.rgb(255, 69, 58)
 
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14f), dp(13f), dp(14f), dp(12f))
-            elevation = dp(16f).toFloat()
-            background = pillBg(cardBg, 24f, Color.argb(66, 255, 255, 255), 0.85f)
+            setPadding(dp(15f), dp(14f), dp(15f), dp(12f))
+            elevation = dp(18f).toFloat()
+            background = pillBg(cardBg, 28f, Color.argb(78, 255, 255, 255), 0.9f)
         }
 
         fun makePillButton(
@@ -1129,17 +1130,17 @@ class FloatingOverlayManager(
 
     private fun showInspector(bubble: TranslatedBubble) {
         dismissInspector()
-        val surfacePill = Color.argb(255, 42, 42, 38)
-        val strokeSubtle = Color.argb(50, 255, 255, 255)
-        val accentFill = Color.rgb(48, 84, 138)
-        val textPrimary = Color.rgb(238, 235, 229)
-        val textSecondary = Color.rgb(176, 171, 162)
+        val surfacePill = Color.argb(255, 44, 44, 46)
+        val strokeSubtle = Color.argb(48, 255, 255, 255)
+        val accentFill = Color.rgb(10, 132, 255)
+        val textPrimary = Color.rgb(255, 255, 255)
+        val textSecondary = Color.rgb(152, 152, 159)
 
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18f), dp(16f), dp(18f), dp(14f))
-            elevation = dp(16f).toFloat()
-            background = pillBg(Color.argb(246, 26, 26, 24), 24f, Color.argb(66, 255, 255, 255), 0.85f)
+            elevation = dp(18f).toFloat()
+            background = pillBg(Color.argb(238, 28, 28, 30), 28f, Color.argb(78, 255, 255, 255), 0.9f)
         }
         val titleRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1335,6 +1336,7 @@ class FloatingOverlayManager(
             }
             view.sourceBitmapWidth = srcW
             view.sourceBitmapHeight = srcH
+            view.isFullScreenOverlay = true
             view.layoutStyle = currentLayoutStyle
             view.freeTextStyle = currentFreeTextStyle
             view.showBorderHint = showBorderHint
@@ -1439,19 +1441,30 @@ class FloatingOverlayManager(
             val cy = height * 0.5f
             val r = minOf(width, height) * 0.46f
 
-            // Solid restrained disc
+            // Solid restrained disc matching Mochi iOS 26 palette
             paint.style = Paint.Style.FILL
+            paint.shader = null
             paint.color = when (orbState) {
-                BallState.IDLE -> Color.argb(236, 30, 30, 28)
-                BallState.TRANSLATING -> Color.argb(244, 48, 84, 138)
-                BallState.DONE -> Color.argb(244, 42, 111, 78)
+                BallState.IDLE -> Color.argb(226, 28, 28, 30)
+                BallState.TRANSLATING -> Color.argb(244, 10, 132, 255)
+                BallState.DONE -> Color.argb(244, 48, 209, 88)
             }
             canvas.drawCircle(cx, cy, r, paint)
 
-            // Crisp hairline ring
+            // Subtle liquid-glass top specular crescent sheen
+            paint.shader = android.graphics.LinearGradient(
+                cx, cy - r, cx, cy + r * 0.25f,
+                Color.argb(95, 255, 255, 255),
+                Color.TRANSPARENT,
+                android.graphics.Shader.TileMode.CLAMP
+            )
+            canvas.drawCircle(cx, cy, r * 0.94f, paint)
+            paint.shader = null
+
+            // Crisp specular hairline rim
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = r * 0.06f
-            paint.color = Color.argb(118, 255, 255, 255)
+            paint.color = Color.argb(140, 255, 255, 255)
             canvas.drawCircle(cx, cy, r - paint.strokeWidth * 0.5f, paint)
 
             // Precision sweep arc while translating

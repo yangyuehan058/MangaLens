@@ -24,9 +24,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.AutoAwesomeMosaic
 import androidx.compose.material.icons.outlined.BatterySaver
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -44,7 +44,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -62,11 +61,18 @@ import com.mangalens.app.core.ContextPair
 import com.mangalens.app.core.FreeTextStyle
 import com.mangalens.app.core.LayoutStyle
 import com.mangalens.app.core.ThemeMode
-import com.mangalens.app.ui.components.LeadingIconBox
+import com.mangalens.app.ui.components.MochiIconTile
+import com.mangalens.app.ui.components.MochiListRow
+import com.mangalens.app.ui.components.MochiSwitch
 import com.mangalens.app.ui.components.SectionHeader
 import com.mangalens.app.ui.components.SegmentedPillRow
 import com.mangalens.app.ui.components.StatusBadge
+import com.mangalens.app.ui.theme.MochiShapes
 import com.mangalens.app.ui.theme.SectionCard
+import com.mangalens.app.ui.theme.TileBlue
+import com.mangalens.app.ui.theme.TileGreen
+import com.mangalens.app.ui.theme.TileIndigo
+import com.mangalens.app.ui.theme.TilePurple
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -102,14 +108,29 @@ fun SettingsScreen(
     ) {
         Text("偏好", style = ty.headlineMedium, modifier = Modifier.padding(top = 6.dp))
 
-        // Appearance
+        // Appearance & Advanced Materials (Mochi Liquid Glass + OLED pure black)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SectionHeader("外观", icon = Icons.Outlined.Palette)
-            SectionCard(contentPadding = 12.dp) {
+            SectionHeader("外观与材质", icon = Icons.Outlined.Palette)
+            SectionCard(contentPadding = 14.dp) {
                 SegmentedPillRow(
                     labels = ThemeMode.entries.map { it.displayName },
                     selectedIndex = ThemeMode.entries.indexOf(settings.themeMode),
                     onSelect = { idx -> onUpdate { it.copy(themeMode = ThemeMode.entries[idx]) } }
+                )
+                Spacer(Modifier.height(10.dp))
+                HorizontalDivider(thickness = 0.5.dp, color = cs.outlineVariant)
+                SettingSwitchRow(
+                    title = "液态玻璃材质",
+                    subtitle = "Android 12+ 开启实时模糊与 AGSL 光影折射边缘（旧机自动降级）",
+                    checked = settings.glassMaterialEnabled,
+                    onCheckedChange = { v -> onUpdate { it.copy(glassMaterialEnabled = v) } }
+                )
+                HorizontalDivider(thickness = 0.5.dp, color = cs.outlineVariant)
+                SettingSwitchRow(
+                    title = "深色纯黑画布（OLED）",
+                    subtitle = "深色模式下使用纯黑背景搭配浮起卡片，省电通透",
+                    checked = settings.pureBlackDark,
+                    onCheckedChange = { v -> onUpdate { it.copy(pureBlackDark = v) } }
                 )
             }
         }
@@ -417,40 +438,27 @@ fun SettingsScreen(
                     steps = 28
                 )
                 HorizontalDivider(thickness = 0.5.dp, color = cs.outlineVariant)
-                Spacer(Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            runCatching {
-                                context.startActivity(
-                                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                        data = Uri.parse("package:${context.packageName}")
-                                    }
-                                )
-                            }
-                        }
-                        .padding(vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    LeadingIconBox(
-                        icon = Icons.Outlined.BatterySaver,
-                        containerColor = cs.surfaceContainerHigh,
-                        contentColor = cs.primary,
-                        size = 34.dp,
-                        cornerRadius = 10.dp
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("防杀后台 / 电池白名单", style = ty.titleSmall)
-                        Text(
-                            "小米 / OPPO / vivo 建议开启「无限制」与自启动",
-                            style = ty.bodySmall,
-                            color = cs.onSurfaceVariant
+                MochiListRow(
+                    title = "防杀后台 / 电池白名单",
+                    subtitle = "小米 / OPPO / vivo 建议开启「无限制」与自启动",
+                    leading = {
+                        MochiIconTile(
+                            icon = Icons.Outlined.BatterySaver,
+                            backgroundColor = TileGreen,
+                            size = 32.dp
                         )
+                    },
+                    chevron = true,
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                    data = Uri.parse("package:${context.packageName}")
+                                }
+                            )
+                        }
                     }
-                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = cs.onSurfaceVariant, modifier = Modifier.size(18.dp))
-                }
+                )
             }
         }
 
@@ -485,6 +493,6 @@ private fun SettingSwitchRow(
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.width(8.dp))
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        MochiSwitch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

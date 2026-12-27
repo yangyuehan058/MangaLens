@@ -53,12 +53,18 @@ import com.mangalens.app.core.ModelSpec
 import com.mangalens.app.core.TranslationRunMode
 import com.mangalens.app.modelhub.DownloadTaskState
 import com.mangalens.app.ui.components.LeadingIconBox
+import com.mangalens.app.ui.components.MochiIconTile
 import com.mangalens.app.ui.components.SectionHeader
 import com.mangalens.app.ui.components.SegmentedPillRow
 import com.mangalens.app.ui.components.StatusBadge
 import com.mangalens.app.ui.components.TaskProgressCard
 import com.mangalens.app.ui.theme.MotionTokens
 import com.mangalens.app.ui.theme.SectionCard
+import com.mangalens.app.ui.theme.TileBlue
+import com.mangalens.app.ui.theme.TileGreen
+import com.mangalens.app.ui.theme.TileIndigo
+import com.mangalens.app.ui.theme.TileOrange
+import com.mangalens.app.ui.theme.TileTeal
 import com.mangalens.app.ui.theme.StatusOkBgDark
 import com.mangalens.app.ui.theme.StatusOkBgLight
 import com.mangalens.app.ui.theme.StatusOkDark
@@ -286,12 +292,10 @@ private fun DownloadRouteCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                LeadingIconBox(
+                MochiIconTile(
                     icon = Icons.Outlined.CloudQueue,
-                    containerColor = cs.primaryContainer,
-                    contentColor = cs.onPrimaryContainer,
-                    size = 32.dp,
-                    cornerRadius = 9.dp
+                    backgroundColor = TileBlue,
+                    size = 32.dp
                 )
                 Spacer(Modifier.width(10.dp))
                 Column {
@@ -443,16 +447,19 @@ private fun ModelRow(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.Top
         ) {
-            LeadingIconBox(
+            MochiIconTile(
                 icon = when {
                     spec.engine == "onnx_nmt" -> Icons.Outlined.Bolt
                     spec.category == "translation_llm" -> Icons.Outlined.AutoAwesome
                     else -> Icons.Outlined.DocumentScanner
                 },
-                containerColor = if (isActive || spec.isBuiltin) okBg else cs.surfaceContainerHigh,
-                contentColor = if (isActive || spec.isBuiltin) okColor else cs.primary,
-                size = 36.dp,
-                cornerRadius = 11.dp
+                backgroundColor = when {
+                    isActive || spec.isBuiltin -> TileGreen
+                    spec.engine == "onnx_nmt" -> TileOrange
+                    spec.category == "translation_llm" -> TileIndigo
+                    else -> TileTeal
+                },
+                size = 34.dp
             )
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -474,7 +481,7 @@ private fun ModelRow(
             }
         }
 
-        val isActiveTask = task != null && (task.status == DownloadTaskState.Status.DOWNLOADING || task.status == DownloadTaskState.Status.VERIFYING)
+        val isActiveTask = task?.status == DownloadTaskState.Status.DOWNLOADING || task?.status == DownloadTaskState.Status.VERIFYING
         if (isActiveTask && task != null) {
             val isVerifying = task.status == DownloadTaskState.Status.VERIFYING
             TaskProgressCard(

@@ -11,8 +11,8 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -52,6 +51,9 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.mangalens.app.ui.theme.LocalMochiBackdrop
+import com.mangalens.app.ui.theme.LocalMochiGlassEnabled
+import com.mangalens.app.ui.theme.MochiGlassSurface
 import com.mangalens.app.ui.theme.MotionTokens
 import com.mangalens.app.ui.theme.pressScale
 import com.mangalens.app.ui.theme.rememberReduceMotion
@@ -67,12 +69,11 @@ data class CapsuleNavItem(
 )
 
 /**
- * Floating capsule navigation bar inspired by mochi-compose & Material 3 Expressive:
- * - Soft scroll-edge scrim fade underneath so scrolling content dissolves gently
- * - Dual-edge spring-animated pill indicator (subtle trailing stretch)
- * - Scroll-to-collapse compact mode for more reading room on long pages
- * - Tap active tab to scroll back to top
- * - Honors system reduce-motion settings
+ * Mochi / iOS 26 Liquid Glass Floating Capsule Tab Bar:
+ * - Real GPU-blurred live backdrop slice (API 31+) + AGSL Fresnel optical rim & caustic sheen (API 33+)
+ * - Luminous translucent active glass pill with dual-edge spring trailing stretch
+ * - Scroll-to-collapse compact mode + reselect-to-top
+ * - Graceful tonal frosted fallback on Android 8–11 or when glass material is disabled
  */
 @Composable
 fun FloatingCapsuleNavBar(
@@ -86,18 +87,21 @@ fun FloatingCapsuleNavBar(
     if (items.isEmpty()) return
     val cs = MaterialTheme.colorScheme
     val ty = MaterialTheme.typography
+    val isDark = cs.background.red < 0.25f
+    val glassEnabled = LocalMochiGlassEnabled.current
+    val backdrop = LocalMochiBackdrop.current
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
     val reduceMotion = rememberReduceMotion()
     val safeIndex = selectedIndex.coerceIn(0, items.lastIndex)
 
     val barHeight by animateDpAsState(
-        targetValue = if (collapsed) 50.dp else 62.dp,
+        targetValue = if (collapsed) 50.dp else 64.dp,
         animationSpec = if (reduceMotion) snap() else MotionTokens.settle(),
         label = "capsule_height"
     )
     val horizPad by animateDpAsState(
-        targetValue = if (collapsed) 52.dp else 20.dp,
+        targetValue = if (collapsed) 54.dp else 18.dp,
         animationSpec = if (reduceMotion) snap() else MotionTokens.settle(),
         label = "capsule_hpad"
     )
@@ -122,16 +126,16 @@ fun FloatingCapsuleNavBar(
         modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.BottomCenter
     ) {
-        // Soft bottom scroll-edge fade (universal low-cost alternative to heavy live capture blur)
+        // Gentle scroll-edge scrim fade directly below capsule
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(92.dp)
+                .height(86.dp)
                 .background(
                     Brush.verticalGradient(
                         0f to Color.Transparent,
-                        0.55f to cs.background.copy(alpha = 0.72f),
-                        1f to cs.background.copy(alpha = 0.96f)
+                        0.60f to cs.background.copy(alpha = 0.55f),
+                        1f to cs.background.copy(alpha = 0.86f)
                     )
                 )
         )
@@ -143,14 +147,19 @@ fun FloatingCapsuleNavBar(
                 .padding(horizontal = horizPad, vertical = 12.dp),
             contentAlignment = Alignment.Center
         ) {
-            Surface(
+            MochiGlassSurface(
+                shape = CircleShape,
+                isDark = isDark,
+                enabled = glassEnabled,
+                backdrop = backdrop,
+                blurRadius = 24.dp,
+                shadowElevation = if (collapsed) 10.dp else 18.dp,
+                tintColor = if (isDark) Color(0x881C1C1E) else Color(0xAFFFFFFF),
+                solidFallbackColor = if (isDark) Color(0xF21C1C1E) else Color(0xF6FFFFFF),
+                rimCornerDp = barHeight * 0.5f,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(barHeight),
-                shape = CircleShape,
-                color = cs.surfaceContainerHigh.copy(alpha = 0.94f),
-                shadowElevation = if (collapsed) 8.dp else 14.dp,
-                border = BorderStroke(0.75.dp, cs.outlineVariant.copy(alpha = 0.88f))
+                    .height(barHeight)
             ) {
                 BoxWithConstraints(
                     modifier = Modifier
@@ -162,26 +171,39 @@ fun FloatingCapsuleNavBar(
                     val rightIdx = max(edgeLeft.value, edgeRight.value)
                     val spanPx = ((rightIdx - leftIdx + 1f) * tabWidthPx).coerceAtLeast(tabWidthPx * 0.9f)
 
-                    // Sliding pill with trailing stretch
+                    // Luminous liquid-glass active indicator pill
+                    val activePillFill = when {
+                        glassEnabled && isDark -> Color(0x3DFFFFFF)
+                        glassEnabled && !isDark -> Color(0xD8FFFFFF)
+                        isDark -> cs.primaryContainer
+                        else -> cs.primaryContainer
+                    }
+                    val activePillStroke = if (isDark) Color(0x45FFFFFF) else Color(0x380A66FF)
                     Box(
                         modifier = Modifier
                             .offset { IntOffset((leftIdx * tabWidthPx).roundToInt(), 0) }
                             .width(with(density) { spanPx.toDp() })
                             .fillMaxHeight()
                             .clip(CircleShape)
-                            .background(cs.primaryContainer)
+                            .background(activePillFill)
+                            .border(0.65.dp, activePillStroke, CircleShape)
                     )
 
                     Row(modifier = Modifier.fillMaxSize()) {
                         items.forEachIndexed { idx, item ->
                             val selected = idx == safeIndex
+                            val targetTint = if (selected) {
+                                if (isDark) Color(0xFF5CB0FF) else cs.primary
+                            } else {
+                                if (isDark) Color(0xB8EBEBF5) else Color(0x9E3C3C43)
+                            }
                             val tint by animateColorAsState(
-                                targetValue = if (selected) cs.onPrimaryContainer else cs.onSurfaceVariant,
-                                animationSpec = if (reduceMotion) snap() else tween(180),
+                                targetValue = targetTint,
+                                animationSpec = if (reduceMotion) snap() else tween(170),
                                 label = "tab_tint"
                             )
                             val iconScale by animateFloatAsState(
-                                targetValue = if (selected) 1.08f else 0.96f,
+                                targetValue = if (selected) 1.09f else 0.96f,
                                 animationSpec = if (reduceMotion) snap() else MotionTokens.bounce(),
                                 label = "tab_scale"
                             )
@@ -191,19 +213,14 @@ fun FloatingCapsuleNavBar(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
-                                    .pressScale(interaction, pressedScale = 0.92f)
+                                    .pressScale(interaction, pressedScale = 0.91f)
                                     .clip(CircleShape)
                                     .clickable(
                                         interactionSource = interaction,
                                         indication = null
                                     ) {
-                                        if (!selected) {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onSelect(idx)
-                                        } else {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onReselect(idx)
-                                        }
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        if (!selected) onSelect(idx) else onReselect(idx)
                                     },
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center
@@ -213,7 +230,7 @@ fun FloatingCapsuleNavBar(
                                     contentDescription = item.label,
                                     tint = tint,
                                     modifier = Modifier
-                                        .size(if (collapsed) 20.dp else 21.dp)
+                                        .size(if (collapsed) 20.dp else 22.dp)
                                         .graphicsLayer {
                                             scaleX = iconScale
                                             scaleY = iconScale
@@ -222,10 +239,10 @@ fun FloatingCapsuleNavBar(
                                 AnimatedVisibility(
                                     visible = !collapsed,
                                     enter = if (reduceMotion) fadeIn(snap()) else (fadeIn(tween(140)) + expandVertically(MotionTokens.quickSettle())),
-                                    exit = if (reduceMotion) fadeOut(snap()) else (fadeOut(tween(100)) + shrinkVertically(MotionTokens.quickSettle()))
+                                    exit = if (reduceMotion) fadeOut(snap()) else (fadeOut(tween(90)) + shrinkVertically(MotionTokens.quickSettle()))
                                 ) {
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Spacer(Modifier.height(2.dp))
+                                        Spacer(Modifier.height(1.5.dp))
                                         Text(
                                             text = item.label,
                                             style = ty.labelSmall.copy(

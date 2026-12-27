@@ -68,6 +68,7 @@ import com.mangalens.app.engine.MangaPipeline
 import com.mangalens.app.service.BubbleOverlayView
 import com.mangalens.app.ui.components.SegmentedPillRow
 import com.mangalens.app.ui.components.StatusBadge
+import com.mangalens.app.ui.theme.MochiShapes
 import com.mangalens.app.ui.theme.SectionCard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -146,7 +147,7 @@ fun DebugTestScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(aspect)
-                .clip(RoundedCornerShape(22.dp))
+                .clip(MochiShapes.section)
                 .background(cs.surfaceContainer)
         ) {
             Image(

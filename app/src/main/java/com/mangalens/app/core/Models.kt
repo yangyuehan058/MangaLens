@@ -1,5 +1,6 @@
 package com.mangalens.app.core
 
+import android.graphics.Bitmap
 import android.graphics.RectF
 import kotlinx.serialization.Serializable
 
@@ -237,7 +238,10 @@ data class TranslatedBubble(
     val bgSample: BgSample,
     val draftText: String = translatedText,
     val refinedText: String? = null,
-    val tier: TranslationTier = TranslationTier.DRAFT
+    val tier: TranslationTier = TranslationTier.DRAFT,
+    val maskRect: RectF? = null,
+    val innerTextRect: RectF? = null,
+    val maskBitmap: Bitmap? = null
 )
 
 data class PipelineTiming(

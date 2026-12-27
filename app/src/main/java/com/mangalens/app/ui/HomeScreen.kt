@@ -30,7 +30,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material.icons.outlined.Layers
@@ -76,9 +75,13 @@ import com.mangalens.app.core.TranslationRunMode
 import com.mangalens.app.core.TranslationStyle
 import com.mangalens.app.ui.components.BrandMark
 import com.mangalens.app.ui.components.LeadingIconBox
+import com.mangalens.app.ui.components.MochiIconTile
+import com.mangalens.app.ui.components.MochiListRow
+import com.mangalens.app.ui.components.MochiSwitch
 import com.mangalens.app.ui.components.SectionHeader
 import com.mangalens.app.ui.components.SegmentedPillRow
 import com.mangalens.app.ui.components.StatusBadge
+import com.mangalens.app.ui.theme.MochiShapes
 import com.mangalens.app.ui.theme.SectionCard
 import com.mangalens.app.ui.theme.StatusOkBgDark
 import com.mangalens.app.ui.theme.StatusOkBgLight
@@ -88,6 +91,11 @@ import com.mangalens.app.ui.theme.StatusWarnBgDark
 import com.mangalens.app.ui.theme.StatusWarnBgLight
 import com.mangalens.app.ui.theme.StatusWarnDark
 import com.mangalens.app.ui.theme.StatusWarnLight
+import com.mangalens.app.ui.theme.TileBlue
+import com.mangalens.app.ui.theme.TileGreen
+import com.mangalens.app.ui.theme.TileOrange
+import com.mangalens.app.ui.theme.TileTeal
+import com.mangalens.app.ui.theme.mochiPressGlow
 import com.mangalens.app.ui.theme.pressScale
 import com.mangalens.app.ui.theme.rememberReduceMotion
 
@@ -189,9 +197,8 @@ fun HomeScreen(
         ) {
             Surface(
                 onClick = { showLangSheet = true },
-                shape = RoundedCornerShape(12.dp),
-                color = cs.surfaceContainerLowest,
-                border = BorderStroke(0.6.dp, cs.outlineVariant.copy(alpha = 0.8f)),
+                shape = MochiShapes.control,
+                color = cs.surfaceContainer,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -211,12 +218,10 @@ fun HomeScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    LeadingIconBox(
+                    MochiIconTile(
                         icon = Icons.Outlined.SwapHoriz,
-                        containerColor = cs.primaryContainer,
-                        contentColor = cs.onPrimaryContainer,
-                        size = 34.dp,
-                        cornerRadius = 10.dp
+                        backgroundColor = TileBlue,
+                        size = 34.dp
                     )
                 }
             }
@@ -276,7 +281,7 @@ fun HomeScreen(
                             color = cs.onSurfaceVariant,
                             modifier = Modifier.weight(1f)
                         )
-                        Switch(
+                        MochiSwitch(
                             checked = settings.autoSwitchToRefined,
                             onCheckedChange = onToggleAutoSwitchRefined
                         )
@@ -425,13 +430,11 @@ fun HomeScreen(
                                     modifier = Modifier
                                         .weight(1f)
                                         .heightIn(min = 44.dp)
+                                        .mochiPressGlow(tileInteraction, glowColor = cs.primary, maxAlpha = 0.12f)
                                         .pressScale(tileInteraction, pressedScale = 0.955f),
-                                    shape = RoundedCornerShape(11.dp),
-                                    color = if (selected) cs.primaryContainer else cs.surfaceContainerLowest,
-                                    border = BorderStroke(
-                                        if (selected) 1.dp else 0.6.dp,
-                                        if (selected) cs.primary.copy(alpha = 0.6f) else cs.outlineVariant.copy(alpha = 0.6f)
-                                    )
+                                    shape = MochiShapes.chip,
+                                    color = if (selected) cs.primaryContainer else cs.surfaceContainer,
+                                    border = if (selected) BorderStroke(1.dp, cs.primary.copy(alpha = 0.6f)) else null
                                 ) {
                                     Box(
                                         modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp),
@@ -471,92 +474,63 @@ fun HomeScreen(
             }
         }
 
-        // Grouped Environment Checklist (Mihon / ReadYou style)
+        // Grouped Environment Checklist (Mochi / iOS 26 icon tiles + hairline dividers)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SectionHeader("运行环境", icon = Icons.Outlined.VerifiedUser)
             SectionCard {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onGoModelHub() }
-                        .padding(horizontal = 14.dp, vertical = 13.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    LeadingIconBox(
-                        icon = Icons.Outlined.Memory,
-                        containerColor = if (activeModel != null) okBg else warnBg,
-                        contentColor = if (activeModel != null) okColor else warnColor
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("离线翻译模型", style = ty.titleSmall)
-                        Text(
-                            activeModel?.let { "${it.displayName} · ${it.quantization}" } ?: "未安装，点此选择并下载",
-                            style = ty.bodySmall,
-                            color = cs.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                MochiListRow(
+                    title = "离线翻译模型",
+                    subtitle = activeModel?.let { "${it.displayName} · ${it.quantization}" } ?: "未安装，点此选择并下载",
+                    leading = {
+                        MochiIconTile(
+                            icon = Icons.Outlined.Memory,
+                            backgroundColor = if (activeModel != null) TileBlue else TileOrange
                         )
-                    }
-                    StatusBadge(
-                        text = if (activeModel != null) "就绪" else "去下载",
-                        containerColor = if (activeModel != null) okBg else warnBg,
-                        contentColor = if (activeModel != null) okColor else warnColor
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = cs.onSurfaceVariant, modifier = Modifier.size(18.dp))
-                }
-                HorizontalDivider(Modifier.padding(start = 62.dp, end = 14.dp), 0.5.dp, cs.outlineVariant)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(enabled = !hasOverlayPermission) { onRequestOverlayPermission() }
-                        .padding(horizontal = 14.dp, vertical = 13.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    LeadingIconBox(
-                        icon = Icons.Outlined.Layers,
-                        containerColor = if (hasOverlayPermission) okBg else warnBg,
-                        contentColor = if (hasOverlayPermission) okColor else warnColor
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("悬浮窗权限", style = ty.titleSmall)
-                        Text(
-                            if (hasOverlayPermission) "双击悬浮球即可原地叠加翻译" else "点此前往系统设置开启",
-                            style = ty.bodySmall,
-                            color = cs.onSurfaceVariant
+                    },
+                    trailing = {
+                        StatusBadge(
+                            text = if (activeModel != null) "就绪" else "去下载",
+                            containerColor = if (activeModel != null) okBg else warnBg,
+                            contentColor = if (activeModel != null) okColor else warnColor
                         )
-                    }
-                    StatusBadge(
-                        text = if (hasOverlayPermission) "已授权" else "待开启",
-                        containerColor = if (hasOverlayPermission) okBg else warnBg,
-                        contentColor = if (hasOverlayPermission) okColor else warnColor
-                    )
-                }
-                HorizontalDivider(Modifier.padding(start = 62.dp, end = 14.dp), 0.5.dp, cs.outlineVariant)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 13.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    LeadingIconBox(
-                        icon = Icons.Outlined.DocumentScanner,
-                        containerColor = okBg,
-                        contentColor = okColor
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("检测与多语 OCR 核心", style = ty.titleSmall)
-                        Text(
-                            "已内置 · 覆盖韩 / 日 / 英 / 中",
-                            style = ty.bodySmall,
-                            color = cs.onSurfaceVariant
+                    },
+                    chevron = true,
+                    onClick = onGoModelHub
+                )
+                HorizontalDivider(Modifier.padding(start = 58.dp, end = 16.dp), 0.5.dp, cs.outlineVariant)
+                MochiListRow(
+                    title = "悬浮窗权限",
+                    subtitle = if (hasOverlayPermission) "双击悬浮球即可原地叠加翻译" else "点此前往系统设置开启",
+                    leading = {
+                        MochiIconTile(
+                            icon = Icons.Outlined.Layers,
+                            backgroundColor = if (hasOverlayPermission) TileTeal else TileOrange
                         )
+                    },
+                    trailing = {
+                        StatusBadge(
+                            text = if (hasOverlayPermission) "已授权" else "待开启",
+                            containerColor = if (hasOverlayPermission) okBg else warnBg,
+                            contentColor = if (hasOverlayPermission) okColor else warnColor
+                        )
+                    },
+                    chevron = !hasOverlayPermission,
+                    onClick = if (!hasOverlayPermission) onRequestOverlayPermission else null
+                )
+                HorizontalDivider(Modifier.padding(start = 58.dp, end = 16.dp), 0.5.dp, cs.outlineVariant)
+                MochiListRow(
+                    title = "检测与多语 OCR 核心",
+                    subtitle = "已内置 · 覆盖韩 / 日 / 英 / 中",
+                    leading = {
+                        MochiIconTile(
+                            icon = Icons.Outlined.DocumentScanner,
+                            backgroundColor = TileGreen
+                        )
+                    },
+                    trailing = {
+                        StatusBadge(text = "内置", containerColor = okBg, contentColor = okColor)
                     }
-                    StatusBadge(text = "内置", containerColor = okBg, contentColor = okColor)
-                }
+                )
             }
         }
 

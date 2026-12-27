@@ -59,6 +59,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.mangalens.app.ui.theme.G2RoundedCornerShape
+import com.mangalens.app.ui.theme.MochiConcentric
+import com.mangalens.app.ui.theme.MochiShapes
 import com.mangalens.app.ui.theme.MotionTokens
 import com.mangalens.app.ui.theme.rememberReduceMotion
 import kotlinx.coroutines.launch
@@ -178,9 +181,11 @@ fun SegmentedPillRow(
 
     val count = labels.size
     val safeIndex = selectedIndex.coerceIn(0, count - 1)
-    val outerCorner = 13.dp
+    val outerCorner = 14.dp
     val trackPad = 3.dp
-    val innerCorner = (outerCorner - trackPad).coerceAtLeast(6.dp)
+    val innerCorner = MochiConcentric.inner(outerCorner, trackPad)
+    val outerShape = G2RoundedCornerShape(outerCorner)
+    val innerShape = G2RoundedCornerShape(innerCorner)
 
     val latestOnSelect by rememberUpdatedState(onSelect)
     val latestSafeIndex by rememberUpdatedState(safeIndex)
@@ -232,8 +237,8 @@ fun SegmentedPillRow(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
-            .clip(RoundedCornerShape(outerCorner))
-            .background(cs.surfaceContainerHigh)
+            .clip(outerShape)
+            .background(cs.surfaceContainer)
             .padding(trackPad)
             .pointerInput(count, reduceMotion) {
                 val dragSlop = with(density) { 8.dp.toPx() }
@@ -307,9 +312,9 @@ fun SegmentedPillRow(
                     scaleX = thumbScaleX
                     scaleY = thumbScaleY
                 }
-                .clip(RoundedCornerShape(innerCorner))
-                .background(cs.surfaceContainerLowest)
-                .border(0.6.dp, cs.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(innerCorner))
+                .clip(innerShape)
+                .background(if (cs.background.red < 0.25f) cs.surfaceContainerHighest else cs.surfaceContainerLowest)
+                .border(0.6.dp, cs.outlineVariant, innerShape)
         )
 
         Row(modifier = Modifier.fillMaxSize()) {
@@ -388,10 +393,10 @@ fun TaskProgressCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(MochiShapes.card)
             .background(cs.surfaceContainer)
-            .border(0.6.dp, cs.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .border(0.55.dp, cs.outlineVariant, MochiShapes.card)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
