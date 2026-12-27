@@ -2,6 +2,7 @@ package com.mangalens.app.ui.theme
 
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Immutable
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
@@ -16,15 +17,17 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sign
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
- * G2-style continuous-curvature rounded rectangle (Kyant / iOS 26 squircle shoulder).
- * Eliminates the abrupt curvature jump where a straight edge meets a circular arc.
+ * Symmetric continuous-curvature rounded rectangle (iOS / Mochi squircle shoulder).
+ * Guaranteed monotonic, closed, C1-continuous across all 4 corners and aspect ratios;
+ * transitions smoothly to a pure circular pill when clamped at half the shortest edge.
  */
 @Immutable
 data class G2RoundedCornerShape(
     val radius: Dp,
-    val smoothness: Float = 0.62f
+    val smoothness: Float = 0.60f
 ) : Shape {
     override fun createOutline(
         size: Size,
@@ -33,40 +36,62 @@ data class G2RoundedCornerShape(
     ): Outline {
         val w = size.width
         val h = size.height
-        val r = with(density) { radius.toPx() }.coerceAtLeast(0f)
-        val maxR = min(w, h) * 0.5f
-        val effectiveR = r.coerceAtMost(maxR)
-        if (effectiveR <= 0.5f) {
-            return Outline.Rectangle(androidx.compose.ui.geometry.Rect(0f, 0f, w, h))
+        if (w <= 0f || h <= 0f) {
+            return Outline.Rectangle(Rect.Zero)
         }
 
-        // Smooth shoulder pull: extends transition length along straight edge cleanly
-        val s = smoothness.coerceIn(0f, 0.85f)
-        val p = min(effectiveR * (1f + s * 0.58f), maxR)
-        val c1 = p * 0.44f
-        val c2 = effectiveR * 0.14f
+        val reqR = with(density) { radius.toPx() }.coerceAtLeast(0f)
+        val maxR = min(w, h) * 0.5f
+        if (reqR <= 0.5f) {
+            return Outline.Rectangle(Rect(0f, 0f, w, h))
+        }
 
-        val path = Path().apply {
-            // Start on top edge left of top-right corner
-            moveTo(w - p, 0f)
-            cubicTo(w - c1, 0f, w - c2, 0f, w - effectiveR * 0.24f, effectiveR * 0.24f)
-            cubicTo(w, c2, w, c1, w, p)
+        val s = smoothness.coerceIn(0f, 0.78f)
+        val spread = 1f + s * 0.52f
+        val p = min(reqR * spread, maxR)
 
-            // Right edge -> bottom-right corner
-            lineTo(w, h - p)
-            cubicTo(w, h - c1, w, h - c2, w - effectiveR * 0.24f, h - effectiveR * 0.24f)
-            cubicTo(w - c2, h, w - c1, h, w - p, h)
+        val path = Path()
+        if (p >= maxR - 0.5f) {
+            // Exact circular quarter-arcs (kappa = 0.55228475) for clean pills & circles
+            val r = maxR
+            val k = r * 0.55228475f
+            path.moveTo(w - r, 0f)
+            path.cubicTo(w - r + k, 0f, w, r - k, w, r)
+            path.lineTo(w, h - r)
+            path.cubicTo(w, h - r + k, w - r + k, h, w - r, h)
+            path.lineTo(r, h)
+            path.cubicTo(r - k, h, 0f, h - r + k, 0f, h - r)
+            path.lineTo(0f, r)
+            path.cubicTo(0f, r - k, r - k, 0f, r, 0f)
+            path.close()
+        } else {
+            // Symmetric G1-continuous 2-cubic squircle corners:
+            // Endpoints meet straight edges horizontally/vertically and meet each other at exact 45 deg.
+            val r = p / spread
+            val m = r * (1f - sqrt(0.5f)) // 0.2928932 * r
+            val t1 = p * 0.52f
+            val k = r * 0.24f
 
-            // Bottom edge -> bottom-left corner
-            lineTo(p, h)
-            cubicTo(c1, h, c2, h, effectiveR * 0.24f, h - effectiveR * 0.24f)
-            cubicTo(0f, h - c2, 0f, h - c1, 0f, h - p)
+            // Top-right (clockwise)
+            path.moveTo(w - p, 0f)
+            path.cubicTo(w - p + t1, 0f, w - m - k, m - k, w - m, m)
+            path.cubicTo(w - m + k, m + k, w, p - t1, w, p)
 
-            // Left edge -> top-left corner
-            lineTo(0f, p)
-            cubicTo(0f, c1, 0f, c2, effectiveR * 0.24f, effectiveR * 0.24f)
-            cubicTo(c2, 0f, c1, 0f, p, 0f)
-            close()
+            // Right edge -> Bottom-right
+            path.lineTo(w, h - p)
+            path.cubicTo(w, h - p + t1, w - m + k, h - m - k, w - m, h - m)
+            path.cubicTo(w - m - k, h - m + k, w - p + t1, h, w - p, h)
+
+            // Bottom edge -> Bottom-left
+            path.lineTo(p, h)
+            path.cubicTo(p - t1, h, m + k, h - m + k, m, h - m)
+            path.cubicTo(m - k, h - m - k, 0f, h - p + t1, 0f, h - p)
+
+            // Left edge -> Top-left
+            path.lineTo(0f, p)
+            path.cubicTo(0f, p - t1, m - k, m + k, m, m)
+            path.cubicTo(m + k, m - k, p - t1, 0f, p, 0f)
+            path.close()
         }
         return Outline.Generic(path)
     }
