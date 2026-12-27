@@ -1,7 +1,118 @@
 {
   "schemaVersion": 3,
-  "updatedAt": "2026-12-26",
+  "updatedAt": "2026-12-27",
   "models": [
+    {
+      "id": "nmt-opus-fast-int8",
+      "category": "translation_llm",
+      "displayName": "OPUS-MT 极速秒译包 (日/韩/英→中)",
+      "badge": "秒出推荐",
+      "description": "传统轻量 NMT（非大模型），INT8 量化，单句约 0.1–0.4s，整页秒出先看懂大意。覆盖日/韩/英→简繁中与日/韩→英；需要润色可长按气泡调用 GGUF 精译。",
+      "engine": "onnx_nmt",
+      "format": "onnx",
+      "quantization": "INT8",
+      "fileName": "en-zh/encoder_model_quantized.onnx",
+      "sizeBytes": 353792137,
+      "minRamMB": 2048,
+      "recommendedRamMB": 3072,
+      "supportedSourceLangs": ["ja", "ko", "en"],
+      "supportedTargetLangs": ["zh-Hans", "zh-Hant", "en"],
+      "capabilities": ["instant_nmt", "pivot_en"],
+      "promptAdapterId": "opus_mt_v1",
+      "license": "Apache-2.0 / CC-BY-4.0",
+      "downloadFiles": [
+        {
+          "fileName": "en-zh/encoder_model_quantized.onnx",
+          "sizeBytes": 52899742,
+          "sha256": "d3b7912bf6a9bd27e4c074c2df91d4ff3d5b4bc5f7f6c8d7cc9c805c98fbafee",
+          "sources": [
+            { "name": "ModelScope 魔搭 (国内直连)", "region": "cn", "url": "https://modelscope.cn/models/Xenova/opus-mt-en-zh/resolve/master/onnx/encoder_model_quantized.onnx" },
+            { "name": "HF-Mirror (国内镜像)", "region": "cn_mirror", "url": "https://hf-mirror.com/Xenova/opus-mt-en-zh/resolve/main/onnx/encoder_model_quantized.onnx" },
+            { "name": "HuggingFace (官方全球)", "region": "global", "url": "https://huggingface.co/Xenova/opus-mt-en-zh/resolve/main/onnx/encoder_model_quantized.onnx" }
+          ]
+        },
+        {
+          "fileName": "en-zh/decoder_model_merged_quantized.onnx",
+          "sizeBytes": 60212804,
+          "sha256": "023be4f841f4c47cd65fffcbaa81c0d99d7f7e0138f7ba0e03fa220a4e688aff",
+          "sources": [
+            { "name": "ModelScope 魔搭 (国内直连)", "region": "cn", "url": "https://modelscope.cn/models/Xenova/opus-mt-en-zh/resolve/master/onnx/decoder_model_merged_quantized.onnx" },
+            { "name": "HF-Mirror (国内镜像)", "region": "cn_mirror", "url": "https://hf-mirror.com/Xenova/opus-mt-en-zh/resolve/main/onnx/decoder_model_merged_quantized.onnx" },
+            { "name": "HuggingFace (官方全球)", "region": "global", "url": "https://huggingface.co/Xenova/opus-mt-en-zh/resolve/main/onnx/decoder_model_merged_quantized.onnx" }
+          ]
+        },
+        {
+          "fileName": "en-zh/tokenizer.json",
+          "sizeBytes": 6380952,
+          "sha256": "d0c7da27056e8f42adce9e76d8e792e5daa64e15f5acd2e7aabf0121877dd4c1",
+          "sources": [
+            { "name": "ModelScope 魔搭 (国内直连)", "region": "cn", "url": "https://modelscope.cn/models/Xenova/opus-mt-en-zh/resolve/master/tokenizer.json" },
+            { "name": "HF-Mirror (国内镜像)", "region": "cn_mirror", "url": "https://hf-mirror.com/Xenova/opus-mt-en-zh/resolve/main/tokenizer.json" },
+            { "name": "HuggingFace (官方全球)", "region": "global", "url": "https://huggingface.co/Xenova/opus-mt-en-zh/resolve/main/tokenizer.json" }
+          ]
+        },
+        {
+          "fileName": "ja-en/encoder_model_quantized.onnx",
+          "sizeBytes": 50705822,
+          "sha256": "345262b16bcdda1468b0f3380c112b7ce79f731176b4b1d21f6edd5b2ae0d25c",
+          "sources": [
+            { "name": "ModelScope 魔搭 (国内直连)", "region": "cn", "url": "https://modelscope.cn/models/Xenova/opus-mt-ja-en/resolve/master/onnx/encoder_model_quantized.onnx" },
+            { "name": "HF-Mirror (国内镜像)", "region": "cn_mirror", "url": "https://hf-mirror.com/Xenova/opus-mt-ja-en/resolve/main/onnx/encoder_model_quantized.onnx" },
+            { "name": "HuggingFace (官方全球)", "region": "global", "url": "https://huggingface.co/Xenova/opus-mt-ja-en/resolve/main/onnx/encoder_model_quantized.onnx" }
+          ]
+        },
+        {
+          "fileName": "ja-en/decoder_model_merged_quantized.onnx",
+          "sizeBytes": 58001744,
+          "sha256": "b304d0014e4e1575437b6af95467b6cb54405d923732d8359113bd6dbbee93c0",
+          "sources": [
+            { "name": "ModelScope 魔搭 (国内直连)", "region": "cn", "url": "https://modelscope.cn/models/Xenova/opus-mt-ja-en/resolve/master/onnx/decoder_model_merged_quantized.onnx" },
+            { "name": "HF-Mirror (国内镜像)", "region": "cn_mirror", "url": "https://hf-mirror.com/Xenova/opus-mt-ja-en/resolve/main/onnx/decoder_model_merged_quantized.onnx" },
+            { "name": "HuggingFace (官方全球)", "region": "global", "url": "https://huggingface.co/Xenova/opus-mt-ja-en/resolve/main/onnx/decoder_model_merged_quantized.onnx" }
+          ]
+        },
+        {
+          "fileName": "ja-en/tokenizer.json",
+          "sizeBytes": 5991485,
+          "sha256": "770ff2855437cf44f1f110550c5a9dca773253a167aeac36076b2073d259aa3b",
+          "sources": [
+            { "name": "ModelScope 魔搭 (国内直连)", "region": "cn", "url": "https://modelscope.cn/models/Xenova/opus-mt-ja-en/resolve/master/tokenizer.json" },
+            { "name": "HF-Mirror (国内镜像)", "region": "cn_mirror", "url": "https://hf-mirror.com/Xenova/opus-mt-ja-en/resolve/main/tokenizer.json" },
+            { "name": "HuggingFace (官方全球)", "region": "global", "url": "https://huggingface.co/Xenova/opus-mt-ja-en/resolve/main/tokenizer.json" }
+          ]
+        },
+        {
+          "fileName": "ko-en/encoder_model_quantized.onnx",
+          "sizeBytes": 52899741,
+          "sha256": "210e1d2cb5b457cdeeffe288099cc9d1df9f13c35dc3d39fde4ba252af877380",
+          "sources": [
+            { "name": "ModelScope 魔搭 (国内直连)", "region": "cn", "url": "https://modelscope.cn/models/Xenova/opus-mt-ko-en/resolve/master/onnx/encoder_model_quantized.onnx" },
+            { "name": "HF-Mirror (国内镜像)", "region": "cn_mirror", "url": "https://hf-mirror.com/Xenova/opus-mt-ko-en/resolve/main/onnx/encoder_model_quantized.onnx" },
+            { "name": "HuggingFace (官方全球)", "region": "global", "url": "https://huggingface.co/Xenova/opus-mt-ko-en/resolve/main/onnx/encoder_model_quantized.onnx" }
+          ]
+        },
+        {
+          "fileName": "ko-en/decoder_model_merged_quantized.onnx",
+          "sizeBytes": 60212803,
+          "sha256": "e131732653a6d3cec42a8b65f8844980042b036bdaca931446bc4b3530bc3506",
+          "sources": [
+            { "name": "ModelScope 魔搭 (国内直连)", "region": "cn", "url": "https://modelscope.cn/models/Xenova/opus-mt-ko-en/resolve/master/onnx/decoder_model_merged_quantized.onnx" },
+            { "name": "HF-Mirror (国内镜像)", "region": "cn_mirror", "url": "https://hf-mirror.com/Xenova/opus-mt-ko-en/resolve/main/onnx/decoder_model_merged_quantized.onnx" },
+            { "name": "HuggingFace (官方全球)", "region": "global", "url": "https://huggingface.co/Xenova/opus-mt-ko-en/resolve/main/onnx/decoder_model_merged_quantized.onnx" }
+          ]
+        },
+        {
+          "fileName": "ko-en/tokenizer.json",
+          "sizeBytes": 6487044,
+          "sha256": "147a41edd62b08c79be8cfe6d3102ad19d8a964ac061b4bd6840ac45d0112011",
+          "sources": [
+            { "name": "ModelScope 魔搭 (国内直连)", "region": "cn", "url": "https://modelscope.cn/models/Xenova/opus-mt-ko-en/resolve/master/tokenizer.json" },
+            { "name": "HF-Mirror (国内镜像)", "region": "cn_mirror", "url": "https://hf-mirror.com/Xenova/opus-mt-ko-en/resolve/main/tokenizer.json" },
+            { "name": "HuggingFace (官方全球)", "region": "global", "url": "https://huggingface.co/Xenova/opus-mt-ko-en/resolve/main/tokenizer.json" }
+          ]
+        }
+      ]
+    },
     {
       "id": "tx-hymt3-1.8b-q4km",
       "category": "translation_llm",

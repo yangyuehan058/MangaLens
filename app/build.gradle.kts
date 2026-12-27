@@ -14,8 +14,8 @@ android {
         applicationId = "com.mangalens.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.5.2-alpha"
+        versionCode = 10
+        versionName = "0.5.3-alpha"
 
         externalNativeBuild {
             cmake {

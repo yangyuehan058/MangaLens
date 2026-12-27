@@ -70,7 +70,7 @@ class ModelRegistry(private val context: Context) {
     fun isInstalled(spec: ModelSpec): Boolean {
         if (spec.isBuiltin) return true
         if (spec.comingSoon) return false
-        if (spec.category == "translation_llm") {
+        if (spec.category == "translation_llm" && spec.engine == "llama_cpp") {
             return getInstalledModelFile(spec) != null
         }
         if (spec.downloadFiles.isEmpty()) return false
@@ -85,9 +85,12 @@ class ModelRegistry(private val context: Context) {
         val llms = _catalog.value.filter { it.category == "translation_llm" }
         val preferred = llms.firstOrNull { it.id == preferredId && isInstalled(it) }
         if (preferred != null) return preferred
-        // Auto-fallback to any installed LLM so user never gets stuck after uninstalling/importing
+        // Auto-fallback to any installed translation model so user never gets stuck after uninstalling/importing
         return llms.firstOrNull { isInstalled(it) }
     }
+
+    fun getInstalledGgufSpec(): ModelSpec? =
+        _catalog.value.firstOrNull { it.category == "translation_llm" && it.engine == "llama_cpp" && isInstalled(it) }
 
     fun installedSizeBytes(): Long {
         return modelsRootDir.walkTopDown()

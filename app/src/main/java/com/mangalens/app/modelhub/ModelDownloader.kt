@@ -185,6 +185,7 @@ class ModelDownloader(
         try {
             for (df in spec.downloadFiles) {
                 val finalFile = File(dir, df.fileName)
+                finalFile.parentFile?.mkdirs()
                 if (finalFile.exists()) {
                     val validSize = if (df.sizeBytes > 0) finalFile.length() == df.sizeBytes else finalFile.length() > 256L
                     if (validSize) {
@@ -197,6 +198,7 @@ class ModelDownloader(
                 }
 
                 val partFile = File(dir, "${df.fileName}.part")
+                partFile.parentFile?.mkdirs()
                 if (partFile.exists() && df.sizeBytes > 0 && partFile.length() > df.sizeBytes) {
                     partFile.delete()
                 }

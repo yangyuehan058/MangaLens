@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.CloudQueue
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DocumentScanner
@@ -141,7 +142,7 @@ fun ModelHubScreen(
                 )
                 Spacer(Modifier.height(5.dp))
                 Text(
-                    "本机模型占用约 ${formatSize(installedStorageBytes)} · 共用单一 llama.cpp 底座",
+                    "本机模型占用约 ${formatSize(installedStorageBytes)} · 共用 llama.cpp / ONNX Runtime 底座",
                     style = ty.labelSmall,
                     color = cs.onSurfaceVariant
                 )
@@ -159,7 +160,7 @@ fun ModelHubScreen(
         }
 
         item {
-            SectionHeader("翻译模型 (GGUF)", icon = Icons.Outlined.Memory)
+            SectionHeader("翻译模型（极速 ONNX / 精译 GGUF）", icon = Icons.Outlined.Memory)
         }
 
         item {
@@ -332,7 +333,11 @@ private fun ModelRow(
             verticalAlignment = Alignment.Top
         ) {
             LeadingIconBox(
-                icon = if (spec.category == "translation_llm") Icons.Outlined.AutoAwesome else Icons.Outlined.DocumentScanner,
+                icon = when {
+                    spec.engine == "onnx_nmt" -> Icons.Outlined.Bolt
+                    spec.category == "translation_llm" -> Icons.Outlined.AutoAwesome
+                    else -> Icons.Outlined.DocumentScanner
+                },
                 containerColor = if (isActive || spec.isBuiltin) okBg else cs.surfaceContainerHigh,
                 contentColor = if (isActive || spec.isBuiltin) okColor else cs.primary,
                 size = 36.dp,

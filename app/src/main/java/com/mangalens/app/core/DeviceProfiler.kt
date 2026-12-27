@@ -41,7 +41,7 @@ object DeviceProfiler {
     }
 
     fun evaluateFit(profile: DeviceProfile, model: ModelSpec): FitLevel {
-        if (model.category != "translation_llm") {
+        if (model.category != "translation_llm" || model.engine == "onnx_nmt") {
             return if (profile.totalRamMB >= model.recommendedRamMB) FitLevel.RECOMMENDED else FitLevel.SMOOTH
         }
         return when {

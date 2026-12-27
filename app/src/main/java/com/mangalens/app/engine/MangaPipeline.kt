@@ -34,6 +34,7 @@ class MangaPipeline(
 ) {
     private val detector = BubbleDetector(context)
     private val ocrEngine = PpOcrEngine(context)
+    private val nmtEngine = OnnxNmtEngine()
 
     // Isolated rolling bilingual context per series profile
     private val contextBySeries = mutableMapOf<String, ArrayDeque<ContextPair>>()
@@ -155,8 +156,17 @@ class MangaPipeline(
 
         // Step 3: Load local LLM & run style-controlled translation (+ optional polish pass)
         val activeSpec = modelRegistry.getActiveLlmSpec(settings.activeLlmModelId)
+        val isNmtMode = activeSpec?.engine == "onnx_nmt"
         val modelFile = activeSpec?.let { modelRegistry.getInstalledModelFile(it) }
         val trStart = SystemClock.elapsedRealtime()
+
+        // Group continuation bubbles only for LLM mode; keep 1:1 snappy decoding for OPUS-MT NMT
+        val effectiveGroups = if (isNmtMode) {
+            SentenceMerger.groupForTranslation(ocrItems, settings.comicMode, enabled = false)
+        } else {
+            mergedGroups
+        }
+        val effectiveUnits = effectiveGroups.map { it.proxyItem }
 
         val groupTranslations = LinkedHashMap<Int, String>()
         var warning: String? = null
@@ -182,14 +192,56 @@ class MangaPipeline(
             if (st.backend.isNotBlank()) cpuBackend = st.backend
         }
 
-        if (activeSpec == null || modelFile == null || !modelFile.exists()) {
+        if (activeSpec == null || (!isNmtMode && (modelFile == null || !modelFile.exists()))) {
             warning = "尚未安装本地翻译模型，请前往「模型」页下载或导入"
-            llmUnits.forEach { groupTranslations[it.bubble.id] = it.text }
+            effectiveUnits.forEach { groupTranslations[it.bubble.id] = it.text }
+        } else if (isNmtMode) {
+            if (deviceProfile.totalRamMB < 6000L && LlamaBridge.isLoaded()) {
+                LlamaBridge.unload()
+            }
+            val nmtDir = modelRegistry.modelDir(activeSpec)
+            onProgress?.invoke("3/3 极速直译 (${effectiveUnits.size} 处)…")
+            cpuBackend = "ONNX INT8 (OPUS-MT)"
+            var unsupportedCount = 0
+            for (unit in effectiveUnits) {
+                val unitLang = if (settings.sourceLang == Lang.AUTO) {
+                    detectDominantLang(unit.text)
+                } else {
+                    settings.sourceLang
+                }
+                if (!nmtEngine.supportsPair(unitLang, settings.targetLang)) {
+                    unsupportedCount++
+                    groupTranslations[unit.bubble.id] = unit.text
+                    continue
+                }
+                val nmtRes = runCatching {
+                    nmtEngine.translate(nmtDir, unit.text, unitLang, settings.targetLang)
+                }.getOrElse { e ->
+                    Log.e(TAG, "ONNX NMT failed for '${unit.text}'", e)
+                    warning = "极速翻译失败：${e.message}"
+                    null
+                }
+                if (nmtRes != null) {
+                    groupTranslations[unit.bubble.id] = nmtRes.text
+                    lastLoadMs += nmtRes.stats.loadMs
+                    sumPrefillMs += nmtRes.stats.encodeMs
+                    sumDecodeMs += nmtRes.stats.decodeMs
+                    sumPromptTok += nmtRes.stats.promptTok
+                    sumGenTok += nmtRes.stats.genTok
+                    lastStopReason = nmtRes.stats.stopReason
+                    cpuBackend = nmtRes.stats.backend
+                } else {
+                    groupTranslations[unit.bubble.id] = unit.text
+                }
+            }
+            if (warning == null && unsupportedCount == effectiveUnits.size && effectiveUnits.isNotEmpty()) {
+                warning = "极速包当前支持 日/韩/英→简繁中 与 日/韩→英；其他语种请切回 Hy-MT3 / Qwen3"
+            }
         } else {
             onProgress?.invoke("3/3 加载 ${activeSpec.displayName}…")
             val ctxLimit = if (dynamicCtx >= 1536) 6 else 4
             val loaded = LlamaBridge.ensureLoaded(
-                modelFile = modelFile,
+                modelFile = modelFile!!,
                 nCtx = dynamicCtx,
                 nThreads = settings.llmThreads,
                 nThreadsBatch = threadsBatch,
@@ -354,11 +406,11 @@ class MangaPipeline(
         }
         val trMs = SystemClock.elapsedRealtime() - trStart
 
-        val expandedTranslations = SentenceMerger.expandTranslations(mergedGroups, groupTranslations)
+        val expandedTranslations = SentenceMerger.expandTranslations(effectiveGroups, groupTranslations)
         val rendered = buildRenderedList(ocrItems, expandedTranslations, bgSamples)
-        if (warning == null && llmUnits.isNotEmpty()) {
+        if (warning == null && effectiveUnits.isNotEmpty() && !isNmtMode) {
             val seriesCtx = seriesContextDeque(settings.activeSeriesId)
-            llmUnits.takeLast(8).forEach { unit ->
+            effectiveUnits.takeLast(8).forEach { unit ->
                 val t = groupTranslations[unit.bubble.id]?.trim().orEmpty()
                 if (t.isNotEmpty()) {
                     seriesCtx.addLast(ContextPair(unit.text, t))
@@ -371,9 +423,10 @@ class MangaPipeline(
         val decodeTps = if (sumDecodeMs > 0) sumGenTok * 1000f / sumDecodeMs else 0f
         val suffix = buildString {
             if (settings.sourceLang == Lang.AUTO) append(" · ${detectedScriptHint.chineseName}")
-            if (mergedCount > 0) append(" · 合句$mergedCount")
-            if (settings.enablePolishPass) append(" · 润色")
+            if (!isNmtMode && mergedCount > 0) append(" · 合句$mergedCount")
+            if (!isNmtMode && settings.enablePolishPass) append(" · 润色")
         }
+        val modeTag = if (isNmtMode) "极速直译" else settings.translationStyle.shortName
         val result = PipelineResult(
             bubbles = rendered,
             timing = PipelineTiming(
@@ -382,7 +435,7 @@ class MangaPipeline(
                 translateMs = trMs,
                 totalMs = totalMs,
                 bubbleCount = rendered.size,
-                modelName = "$modelLabel · ${settings.translationStyle.shortName}$suffix",
+                modelName = "$modelLabel · $modeTag$suffix",
                 loadMs = lastLoadMs,
                 prefillMs = sumPrefillMs,
                 decodeMs = sumDecodeMs,
@@ -502,6 +555,13 @@ class MangaPipeline(
         settings: AppSettings
     ): String {
         val activeSpec = modelRegistry.getActiveLlmSpec(settings.activeLlmModelId) ?: return sourceText
+        if (activeSpec.engine == "onnx_nmt") {
+            val srcLang = if (settings.sourceLang == Lang.AUTO) detectDominantLang(sourceText) else settings.sourceLang
+            if (!nmtEngine.supportsPair(srcLang, settings.targetLang)) return sourceText
+            return runCatching {
+                nmtEngine.translate(modelRegistry.modelDir(activeSpec), sourceText, srcLang, settings.targetLang).text
+            }.getOrDefault(sourceText)
+        }
         val file = modelRegistry.getInstalledModelFile(activeSpec) ?: return sourceText
         val prof = DeviceProfiler.inspect(context)
         val dynamicCtx = if (prof.totalRamMB >= 5500L) 1536 else 1024
@@ -537,7 +597,12 @@ class MangaPipeline(
         draftTranslation: String,
         settings: AppSettings
     ): String {
-        val activeSpec = modelRegistry.getActiveLlmSpec(settings.activeLlmModelId) ?: return draftTranslation
+        // Dual-track upgrade: when using instant OPUS-MT NMT, tapping "润色" automatically upgrades
+        // the single bubble using any installed GGUF LLM (e.g. Hy-MT3 1.8B).
+        val activeSpec = modelRegistry.getActiveLlmSpec(settings.activeLlmModelId)
+            ?.takeIf { it.engine == "llama_cpp" }
+            ?: modelRegistry.getInstalledGgufSpec()
+            ?: return draftTranslation
         val file = modelRegistry.getInstalledModelFile(activeSpec) ?: return draftTranslation
         val prof = DeviceProfiler.inspect(context)
         val dynamicCtx = if (prof.totalRamMB >= 5500L) 1536 else 1024
@@ -568,6 +633,7 @@ class MangaPipeline(
     fun releaseVision() {
         detector.close()
         ocrEngine.close()
+        nmtEngine.close()
     }
 
     companion object {
