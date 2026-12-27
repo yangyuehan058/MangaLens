@@ -141,12 +141,12 @@ fun MangaLensTheme(
 }
 
 /**
- * Clean flat Material 3 tonal section card (no gradients, no neon glows, no fake glass borders).
+ * Clean flat Material 3 tonal section card with concentric-friendly radius and restrained hairline stroke.
  */
 @Composable
 fun SectionCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 18.dp,
+    cornerRadius: Dp = MotionTokens.CardCorner,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
     bordered: Boolean = true,
     contentPadding: Dp = 0.dp,
@@ -158,7 +158,7 @@ fun SectionCard(
         color = containerColor,
         tonalElevation = 0.dp,
         border = if (bordered) {
-            androidx.compose.foundation.BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f))
+            androidx.compose.foundation.BorderStroke(0.65.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f))
         } else null
     ) {
         Column(

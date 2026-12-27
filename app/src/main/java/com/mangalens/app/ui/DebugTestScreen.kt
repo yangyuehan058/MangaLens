@@ -14,6 +14,7 @@ import android.text.TextPaint
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -75,6 +76,7 @@ import kotlinx.coroutines.withContext
 @Composable
 fun DebugTestScreen(
     settings: AppSettings,
+    scrollState: ScrollState = rememberScrollState(),
     pipeline: MangaPipeline,
     onSwitchMode: (ComicMode) -> Unit
 ) {
@@ -119,7 +121,7 @@ fun DebugTestScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -144,7 +146,7 @@ fun DebugTestScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(aspect)
-                .clip(RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(22.dp))
                 .background(cs.surfaceContainer)
         ) {
             Image(
@@ -395,7 +397,7 @@ fun DebugTestScreen(
             }
         }
 
-        Spacer(Modifier.height(92.dp))
+        Spacer(Modifier.height(104.dp))
     }
 }
 

@@ -3,13 +3,12 @@ package com.mangalens.app.ui
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -54,7 +53,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import com.mangalens.app.ui.components.BrandMark
+import com.mangalens.app.ui.theme.MotionTokens
 import com.mangalens.app.ui.theme.SectionCard
+import com.mangalens.app.ui.theme.rememberReduceMotion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -71,6 +72,7 @@ fun OnboardingScreen(
     val scope = rememberCoroutineScope()
     val cs = MaterialTheme.colorScheme
     val ty = MaterialTheme.typography
+    val reduceMotion = rememberReduceMotion()
 
     Surface(modifier = Modifier.fillMaxSize(), color = cs.background) {
         Column(
@@ -139,10 +141,7 @@ fun OnboardingScreen(
                         val active = pagerState.currentPage == idx
                         val dotWidth by animateDpAsState(
                             targetValue = if (active) 24.dp else 7.dp,
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                stiffness = Spring.StiffnessMedium
-                            ),
+                            animationSpec = if (reduceMotion) snap() else MotionTokens.bounce(),
                             label = "dot_width"
                         )
                         Box(
@@ -178,6 +177,7 @@ fun OnboardingScreen(
 private fun IntroPage(isVisible: Boolean) {
     val cs = MaterialTheme.colorScheme
     val ty = MaterialTheme.typography
+    val reduceMotion = rememberReduceMotion()
     val infinite = rememberInfiniteTransition(label = "intro_breathe")
     val breathScale by infinite.animateFloat(
         initialValue = 0.97f,
@@ -244,6 +244,7 @@ private fun SetupPage(
 ) {
     val cs = MaterialTheme.colorScheme
     val ty = MaterialTheme.typography
+    val reduceMotion = rememberReduceMotion()
 
     Column(
         modifier = Modifier.fillMaxSize(),
@@ -281,6 +282,7 @@ private fun SetupPage(
 private fun GesturesPage() {
     val cs = MaterialTheme.colorScheme
     val ty = MaterialTheme.typography
+    val reduceMotion = rememberReduceMotion()
 
     // Looping double-tap visual demo (compact tactile miniature!)
     var demoTranslated by remember { mutableStateOf(false) }
@@ -400,9 +402,10 @@ private fun CheckListItem(
 ) {
     val cs = MaterialTheme.colorScheme
     val ty = MaterialTheme.typography
+    val reduceMotion = rememberReduceMotion()
     val iconScale by animateFloatAsState(
         targetValue = if (done) 1.08f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        animationSpec = if (reduceMotion) snap() else MotionTokens.bounce(),
         label = "check_scale"
     )
     Row(

@@ -1,9 +1,16 @@
 package com.mangalens.app.ui
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -54,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -79,11 +88,14 @@ import com.mangalens.app.ui.theme.StatusWarnBgDark
 import com.mangalens.app.ui.theme.StatusWarnBgLight
 import com.mangalens.app.ui.theme.StatusWarnDark
 import com.mangalens.app.ui.theme.StatusWarnLight
+import com.mangalens.app.ui.theme.pressScale
+import com.mangalens.app.ui.theme.rememberReduceMotion
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     settings: AppSettings,
+    scrollState: ScrollState = rememberScrollState(),
     activeModel: ModelSpec?,
     dualFastModel: ModelSpec? = null,
     dualRefinedModel: ModelSpec? = null,
@@ -112,11 +124,21 @@ fun HomeScreen(
     val warnBg = if (isDark) StatusWarnBgDark else StatusWarnBgLight
 
     var showLangSheet by remember { mutableStateOf(false) }
+    val reduceMotion = rememberReduceMotion()
+    val livePulse = if (isServiceRunning && !reduceMotion) {
+        val inf = rememberInfiniteTransition(label = "live_dot")
+        inf.animateFloat(
+            initialValue = 0.55f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(1100), RepeatMode.Reverse),
+            label = "dot_alpha"
+        ).value
+    } else 1f
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
@@ -147,6 +169,7 @@ fun HomeScreen(
                     Box(
                         modifier = Modifier
                             .size(7.dp)
+                            .graphicsLayer { alpha = livePulse }
                             .clip(CircleShape)
                             .background(if (isServiceRunning) okColor else cs.outline)
                     )
@@ -285,6 +308,8 @@ fun HomeScreen(
             Spacer(Modifier.height(14.dp))
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                val primaryInteraction = remember { MutableInteractionSource() }
+                val testInteraction = remember { MutableInteractionSource() }
                 Button(
                     onClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -292,9 +317,11 @@ fun HomeScreen(
                         else if (!hasOverlayPermission) onRequestOverlayPermission()
                         else onStartCapture()
                     },
+                    interactionSource = primaryInteraction,
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp),
+                        .height(48.dp)
+                        .pressScale(primaryInteraction),
                     shape = RoundedCornerShape(13.dp),
                     colors = if (isServiceRunning) {
                         ButtonDefaults.buttonColors(containerColor = cs.error, contentColor = cs.onError)
@@ -319,7 +346,10 @@ fun HomeScreen(
                 }
                 OutlinedButton(
                     onClick = onGoTestPage,
-                    modifier = Modifier.height(48.dp),
+                    interactionSource = testInteraction,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .pressScale(testInteraction),
                     shape = RoundedCornerShape(13.dp),
                     border = BorderStroke(0.8.dp, cs.outlineVariant)
                 ) {
@@ -385,12 +415,17 @@ fun HomeScreen(
                         ) {
                             rowItems.forEach { st ->
                                 val selected = settings.translationStyle == st
+                                val tileInteraction = remember { MutableInteractionSource() }
                                 Surface(
                                     onClick = {
                                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         onChangeStyle(st)
                                     },
-                                    modifier = Modifier.weight(1f),
+                                    interactionSource = tileInteraction,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 44.dp)
+                                        .pressScale(tileInteraction, pressedScale = 0.955f),
                                     shape = RoundedCornerShape(11.dp),
                                     color = if (selected) cs.primaryContainer else cs.surfaceContainerLowest,
                                     border = BorderStroke(
@@ -525,7 +560,7 @@ fun HomeScreen(
             }
         }
 
-        Spacer(Modifier.height(92.dp))
+        Spacer(Modifier.height(104.dp))
     }
 
     if (showLangSheet) {

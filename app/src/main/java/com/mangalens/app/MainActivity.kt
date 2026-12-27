@@ -17,7 +17,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -26,6 +26,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Inventory2
@@ -46,6 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
@@ -60,7 +63,10 @@ import com.mangalens.app.ui.components.CapsuleNavItem
 import com.mangalens.app.ui.components.FloatingCapsuleNavBar
 import com.mangalens.app.ui.components.SplashIntroOverlay
 import com.mangalens.app.ui.theme.MangaLensTheme
+import com.mangalens.app.ui.theme.MotionTokens
+import com.mangalens.app.ui.theme.rememberReduceMotion
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -89,6 +95,44 @@ class MainActivity : ComponentActivity() {
             val isRunning by ScreenCaptureService.isRunning.collectAsState()
             var hasOverlay by remember { mutableStateOf(Settings.canDrawOverlays(this)) }
             var contextRev by remember { mutableIntStateOf(0) }
+            val homeScroll = rememberScrollState()
+            val modelsListState = rememberLazyListState()
+            val debugScroll = rememberScrollState()
+            val settingsScroll = rememberScrollState()
+            var navCollapsed by remember { mutableStateOf(false) }
+
+            LaunchedEffect(selectedTab) {
+                navCollapsed = false
+                var lastKey = 0
+                var lastOff = 0
+                var initialized = false
+                snapshotFlow {
+                    when (selectedTab) {
+                        0 -> 0 to homeScroll.value
+                        1 -> modelsListState.firstVisibleItemIndex to modelsListState.firstVisibleItemScrollOffset
+                        2 -> 0 to debugScroll.value
+                        else -> 0 to settingsScroll.value
+                    }
+                }.distinctUntilChanged().collect { (idx, off) ->
+                    if (!initialized) {
+                        initialized = true
+                        lastKey = idx
+                        lastOff = off
+                        return@collect
+                    }
+                    val atTop = idx == 0 && off < 48
+                    val scrolledDown = idx > lastKey || (idx == lastKey && off - lastOff > 22)
+                    val scrolledUp = idx < lastKey || (idx == lastKey && lastOff - off > 14)
+                    when {
+                        atTop -> navCollapsed = false
+                        scrolledDown && (idx > 0 || off > 120) -> navCollapsed = true
+                        scrolledUp -> navCollapsed = false
+                    }
+                    lastKey = idx
+                    lastOff = off
+                }
+            }
+
             val contextPairs = remember(settings.activeSeriesId, selectedTab, contextRev) {
                 app.pipeline.getContextMemorySnapshot(settings.activeSeriesId)
             }
@@ -107,6 +151,7 @@ class MainActivity : ComponentActivity() {
 
             MangaLensTheme(themeMode = settings.themeMode) {
                 val cs = MaterialTheme.colorScheme
+                val reduceMotion = rememberReduceMotion()
 
                 val notifLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.RequestPermission()
@@ -166,15 +211,20 @@ class MainActivity : ComponentActivity() {
                                 AnimatedContent(
                                     targetState = selectedTab,
                                     transitionSpec = {
-                                        (fadeIn(tween(240, easing = FastOutSlowInEasing)) +
-                                            slideInVertically(tween(240, easing = FastOutSlowInEasing)) { it / 28 }) togetherWith
-                                            fadeOut(tween(150))
+                                        if (reduceMotion) {
+                                            fadeIn(snap()) togetherWith fadeOut(snap())
+                                        } else {
+                                            (fadeIn(tween(180)) +
+                                                slideInVertically(MotionTokens.settle()) { it / 32 }) togetherWith
+                                                fadeOut(tween(120))
+                                        }
                                     },
                                     label = "tab_content"
                                 ) { tab ->
                                     when (tab) {
                                         0 -> HomeScreen(
                                             settings = settings,
+                                            scrollState = homeScroll,
                                             activeModel = activeModel,
                                             dualFastModel = dualFastModel,
                                             dualRefinedModel = dualRefinedModel,
@@ -209,6 +259,7 @@ class MainActivity : ComponentActivity() {
                                         )
                                         1 -> ModelHubScreen(
                                             deviceProfile = deviceProfile,
+                                            listState = modelsListState,
                                             catalog = catalog,
                                             installedIds = installedIds,
                                             activeLlmId = settings.activeLlmModelId,
@@ -271,11 +322,13 @@ class MainActivity : ComponentActivity() {
                                         )
                                         2 -> DebugTestScreen(
                                             settings = settings,
+                                            scrollState = debugScroll,
                                             pipeline = app.pipeline,
                                             onSwitchMode = { app.settingsStore.switchComicMode(it) }
                                         )
                                         else -> SettingsScreen(
                                             settings = settings,
+                                            scrollState = settingsScroll,
                                             contextPairs = contextPairs,
                                             onUpdate = { app.settingsStore.update(it) },
                                             onSwitchSeries = { id ->
@@ -306,11 +359,23 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
 
-                                // Floating Capsule Navigation Bar hovering cleanly over page content
+                                // Floating Capsule Navigation Bar with scroll-to-collapse & reselect-to-top
                                 FloatingCapsuleNavBar(
                                     items = NavItems,
                                     selectedIndex = selectedTab,
+                                    collapsed = navCollapsed,
                                     onSelect = { selectedTab = it },
+                                    onReselect = { tab ->
+                                        navCollapsed = false
+                                        uiScope.launch {
+                                            when (tab) {
+                                                0 -> homeScroll.animateScrollTo(0)
+                                                1 -> modelsListState.animateScrollToItem(0)
+                                                2 -> debugScroll.animateScrollTo(0)
+                                                else -> settingsScroll.animateScrollTo(0)
+                                            }
+                                        }
+                                    },
                                     modifier = Modifier.align(Alignment.BottomCenter)
                                 )
                             }

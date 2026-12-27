@@ -3,6 +3,7 @@ package com.mangalens.app.ui
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -70,6 +72,7 @@ import com.mangalens.app.ui.theme.SectionCard
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
+    scrollState: ScrollState = rememberScrollState(),
     contextPairs: List<ContextPair> = emptyList(),
     onUpdate: ((AppSettings) -> AppSettings) -> Unit,
     onSwitchSeries: (String) -> Unit,
@@ -93,7 +96,7 @@ fun SettingsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
@@ -459,7 +462,7 @@ fun SettingsScreen(
             Text("重新查看新手引导")
         }
 
-        Spacer(Modifier.height(92.dp))
+        Spacer(Modifier.height(104.dp))
     }
 }
 
@@ -473,7 +476,8 @@ private fun SettingSwitchRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 9.dp),
+            .heightIn(min = 52.dp)
+            .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {

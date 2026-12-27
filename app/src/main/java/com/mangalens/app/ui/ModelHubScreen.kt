@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -54,6 +56,8 @@ import com.mangalens.app.ui.components.LeadingIconBox
 import com.mangalens.app.ui.components.SectionHeader
 import com.mangalens.app.ui.components.SegmentedPillRow
 import com.mangalens.app.ui.components.StatusBadge
+import com.mangalens.app.ui.components.TaskProgressCard
+import com.mangalens.app.ui.theme.MotionTokens
 import com.mangalens.app.ui.theme.SectionCard
 import com.mangalens.app.ui.theme.StatusOkBgDark
 import com.mangalens.app.ui.theme.StatusOkBgLight
@@ -67,6 +71,7 @@ import com.mangalens.app.ui.theme.StatusWarnLight
 @Composable
 fun ModelHubScreen(
     deviceProfile: DeviceProfile,
+    listState: LazyListState = rememberLazyListState(),
     catalog: List<ModelSpec>,
     installedIds: Set<String>,
     activeLlmId: String,
@@ -105,6 +110,7 @@ fun ModelHubScreen(
     val usageRatio = (installedMb / totalSpacePoolMb).coerceIn(0f, 1f)
 
     LazyColumn(
+        state = listState,
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 20.dp, vertical = 16.dp),
@@ -257,7 +263,7 @@ fun ModelHubScreen(
             }
         }
 
-        item { Spacer(Modifier.height(92.dp)) }
+        item { Spacer(Modifier.height(104.dp)) }
     }
 }
 
@@ -429,7 +435,7 @@ private fun ModelRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .animateContentSize()
+            .animateContentSize(MotionTokens.settle())
             .padding(horizontal = 14.dp, vertical = 13.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -468,22 +474,24 @@ private fun ModelRow(
             }
         }
 
-        if (task != null && (task.status == DownloadTaskState.Status.DOWNLOADING || task.status == DownloadTaskState.Status.VERIFYING)) {
-            Column(modifier = Modifier.padding(start = 48.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                LinearProgressIndicator(
-                    progress = { task.progress },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(5.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                )
-                Text(
-                    "${task.activeSourceName} · ${(task.progress * 100).toInt()}%" +
-                        if (task.speedBytesPerSec > 0) " · ${formatSize(task.speedBytesPerSec)}/s" else "",
-                    style = ty.labelSmall,
-                    color = cs.onSurfaceVariant
-                )
-            }
+        val isActiveTask = task != null && (task.status == DownloadTaskState.Status.DOWNLOADING || task.status == DownloadTaskState.Status.VERIFYING)
+        if (isActiveTask && task != null) {
+            val isVerifying = task.status == DownloadTaskState.Status.VERIFYING
+            TaskProgressCard(
+                title = if (isVerifying) "正在校验文件完整性…" else "正在下载模型",
+                progress = if (isVerifying) null else task.progress,
+                status = if (isVerifying) "SHA-256 校验" else task.activeSourceName,
+                rate = if (!isVerifying && task.speedBytesPerSec > 0) "${formatSize(task.speedBytesPerSec)}/s" else null,
+                action = if (!isVerifying) {
+                    {
+                        OutlinedButton(onClick = onPause, shape = RoundedCornerShape(10.dp)) {
+                            Icon(Icons.Outlined.Pause, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("暂停", style = ty.labelMedium)
+                        }
+                    }
+                } else null
+            )
         } else if (task?.status == DownloadTaskState.Status.FAILED) {
             Text(
                 "下载失败：${task.message}",
@@ -493,7 +501,7 @@ private fun ModelRow(
             )
         }
 
-        if (!spec.comingSoon && !spec.isBuiltin) {
+        if (!spec.comingSoon && !spec.isBuiltin && task?.status != DownloadTaskState.Status.DOWNLOADING && task?.status != DownloadTaskState.Status.VERIFYING) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
@@ -505,7 +513,7 @@ private fun ModelRow(
                             Text(secondarySlotActionLabel ?: "设为默认")
                         }
                     }
-                    IconButton(onClick = onUninstall, modifier = Modifier.size(36.dp)) {
+                    IconButton(onClick = onUninstall, modifier = Modifier.size(40.dp)) {
                         Icon(
                             Icons.Outlined.DeleteOutline,
                             contentDescription = "卸载",
@@ -513,14 +521,8 @@ private fun ModelRow(
                             modifier = Modifier.size(18.dp)
                         )
                     }
-                } else if (task?.status == DownloadTaskState.Status.DOWNLOADING) {
-                    OutlinedButton(onClick = onPause, shape = RoundedCornerShape(10.dp)) {
-                        Icon(Icons.Outlined.Pause, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("暂停", style = ty.labelMedium)
-                    }
                 } else {
-                    Button(onClick = onDownload, shape = RoundedCornerShape(10.dp)) {
+                    Button(onClick = onDownload, shape = RoundedCornerShape(11.dp)) {
                         Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text(
