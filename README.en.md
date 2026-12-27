@@ -15,24 +15,24 @@
 
 <p align="center">
   <img alt="Platform" src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-26446E" />
-  <img alt="Version" src="https://img.shields.io/badge/version-v0.5.1--alpha-D96B43" />
+  <img alt="Version" src="https://img.shields.io/badge/version-v0.5.6--alpha-D96B43" />
   <img alt="Runtime" src="https://img.shields.io/badge/runtime-llama.cpp%20%2B%20ONNX%20Runtime-385A8A" />
   <img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-2A6F4E" />
 </p>
 
 <p align="center">
-  <a href="https://github.com/yangyuehan058/MangaLens/releases/latest"><strong>⬇️ Download APK from Releases (v0.5.1-alpha, 74.1 MB · arm64)</strong></a>
+  <a href="https://github.com/yangyuehan058/MangaLens/releases/latest"><strong>⬇️ Download APK from Releases (v0.5.6-alpha, 76.7 MB · arm64)</strong></a>
 </p>
 
 ---
 
 ## Download & Install
 
-Head to **[GitHub Releases](https://github.com/yangyuehan058/MangaLens/releases/tag/v0.5.1-alpha)** and download **`MangaLens-v0.5.1-alpha-arm64.apk`** (includes bubble detection and base multilingual/KO/EN OCR; lean `arm64-v8a` build for Android 8.0+; use a `debug` build or `v0.4.1-alpha` if running on an `x86_64` emulator).
+Head to **[GitHub Releases](https://github.com/yangyuehan058/MangaLens/releases/tag/v0.5.6-alpha)** and download **`MangaLens-v0.5.6-alpha-arm64.apk`** (includes bubble detection and base multilingual/KO/EN OCR; lean `arm64-v8a` build for Android 8.0+; use a `debug` build or `v0.4.1-alpha` if running on an `x86_64` emulator).
 
-After installing, open the **Models** tab in the app to download a translation LLM matching your device RAM (`Hy-MT3 1.8B Q4_K_M / Q8_0`, `EXAONE 4.0 1.2B`, `Qwen3 0.6B`), or import a local `.gguf` file.
+After installing, open the **Models** tab in the app to download a translation package matching your device RAM (`OPUS-MT` fast offline pack, `Hy-MT3 1.8B Q4_K_M / Q8_0`, `EXAONE 4.0 1.2B`, `Qwen3 0.6B`), or import a local `.gguf` file.
 
-> Note: The `v0.5.1-alpha` preview APK is signed with a debug keystore for convenient sideload testing.
+> Note: The `v0.5.6-alpha` preview APK is signed with a debug keystore for convenient sideload testing.
 
 ## Features
 
@@ -45,7 +45,12 @@ After installing, open the **Models** tab in the app to download a translation L
 - **Fluency & Per-Series Profiles (`v0.5.0-alpha`)**:
   - **Cross-bubble sentence merging**: Detects adjacent split dialogue bubbles (ellipsis/connective endings), translates them as one coherent sentence, and splits the output cleanly back at punctuation ratios.
   - **Isolated series profiles**: Each manga/webtoon stores its own reading order, style, role/honorific tone note, glossary, and rolling 8-pair cross-page context memory.
-  - **Two-pass polish & drag-to-select region OCR**: Optional global colloquial polish pass plus one-tap per-bubble polish; quick menu includes region-select retranslation, per-bubble hide, all 6 styles, and outline/frosted toggle.
+  - **Two-pass polish & area/region OCR**: Optional global colloquial polish pass plus one-tap per-bubble polish; quick menu includes **area-select translate** (multi-bubble crop-and-overlay) and **append region translate** (missed captions/notes), per-bubble hide, all 6 styles, and outline/frosted toggle.
+- **Fast NMT, Dual-Track Mode & UI Polish (`v0.5.2 – v0.5.6-alpha`)**:
+  - Multi-variant dynamic `llama.cpp` CPU backends (all 7 Android variants with runtime ISA scoring for `dotprod` / `i8mm` / ARMv9).
+  - Bundled offline `OPUS-MT INT8 ONNX` fast engine (1–2s draft pass) plus **Dual-Track Parallel Mode**: renders fast drafts immediately while refining from OCR source text with a local GGUF model in the background, toggleable with zero wait via the side pill.
+  - Fixed single-model fallback & Japanese over-merging, aligned `Hy-MT3` official terminology/context phrasing, persisted per-series context memory with visible UI preview & telemetry counts.
+  - Polished UI & floating chrome: unified spring `MotionTokens` (with reduce-motion support), drag-slide jelly segmented control, scroll-collapsing / reselect-to-top capsule nav bar preserving tab scroll state, structured download progress cards, and an orb-anchored floating menu + redesigned bubble inspector card.
 - **Style Control**:
   - Supports `Hy-MT3` style-control prompting with 6 presets (Natural, Manhwa Drama, Romance, Action, Humor, Fantasy) and adjustable sampling temperature (`0.0` / `0.22` / `0.42`).
 - **Open Model Hub & Switchable Mirrors (CN-Friendly)**:

@@ -15,24 +15,24 @@
 
 <p align="center">
   <img alt="Platform" src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-26446E" />
-  <img alt="Version" src="https://img.shields.io/badge/version-v0.5.1--alpha-D96B43" />
+  <img alt="Version" src="https://img.shields.io/badge/version-v0.5.6--alpha-D96B43" />
   <img alt="Runtime" src="https://img.shields.io/badge/runtime-llama.cpp%20%2B%20ONNX%20Runtime-385A8A" />
   <img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-2A6F4E" />
 </p>
 
 <p align="center">
-  <a href="https://github.com/yangyuehan058/MangaLens/releases/latest"><strong>⬇️ 前往 Releases 下载 APK 安装包（v0.5.1-alpha，74.1 MB · 纯 arm64）</strong></a>
+  <a href="https://github.com/yangyuehan058/MangaLens/releases/latest"><strong>⬇️ 前往 Releases 下载 APK 安装包（v0.5.6-alpha，76.7 MB · 纯 arm64）</strong></a>
 </p>
 
 ---
 
 ## 下载与安装
 
-前往 **[GitHub Releases](https://github.com/yangyuehan058/MangaLens/releases/tag/v0.5.1-alpha)** 下载 **`MangaLens-v0.5.1-alpha-arm64.apk`**（已内置气泡检测与多语/韩/英基础 OCR，纯 `arm64-v8a` 瘦身包，Android 8.0+；如需在 `x86_64` 模拟器运行请使用 `debug` 构建或 `v0.4.1-alpha` 通用包）。
+前往 **[GitHub Releases](https://github.com/yangyuehan058/MangaLens/releases/tag/v0.5.6-alpha)** 下载 **`MangaLens-v0.5.6-alpha-arm64.apk`**（已内置气泡检测与多语/韩/英基础 OCR，纯 `arm64-v8a` 瘦身包，Android 8.0+；如需在 `x86_64` 模拟器运行请使用 `debug` 构建或 `v0.4.1-alpha` 通用包）。
 
-安装后进入应用内 **「模型」** 页即可按手机内存选择并下载翻译小模型（如 `Hy-MT3 1.8B Q4_K_M / Q8_0`、`EXAONE 4.0 1.2B`、`Qwen3 0.6B`），或直接导入本地 `.gguf` 权重。
+安装后进入应用内 **「模型」** 页即可按手机内存选择并下载翻译小模型（如 `OPUS-MT` 极速离线包、`Hy-MT3 1.8B Q4_K_M / Q8_0`、`EXAONE 4.0 1.2B`、`Qwen3 0.6B`），或直接导入本地 `.gguf` 权重。
 
-> 注：当前 `v0.5.1-alpha` 预览包使用 debug keystore 签名，仅用于个人侧载体验。
+> 注：当前 `v0.5.6-alpha` 预览包使用 debug keystore 签名，仅用于个人侧载体验。
 
 ## 核心特性
 
@@ -45,7 +45,12 @@
 - **翻译流畅度与作品预设（`v0.5.0-alpha`）**：
   - **跨气泡合句翻译**：自动识别相邻未完结半句（省略号/连词结尾），合并送入模型译完再按标点比例回填，语义连贯度显著提升。
   - **按作品隔离的角色卡与语境**：每部漫画独立保存阅读序、文风、角色关系/口吻锚点、术语表与最近 8 句跨页记忆，切书不串台。
-  - **双步口语润色 & 框选补译**：可选整页润色 pass（去翻译腔）与气泡长按单句润色；悬浮球菜单支持拖动 **框选补译** 漏字/旁白、单框隐藏、全部 6 种文风与彩底描边切换。
+  - **双步口语润色 & 框定范围/框选补译**：可选整页润色 pass（去翻译腔）与气泡长按单句润色；悬浮球菜单支持 **框定范围翻译**（仅译框内多处气泡/文字）与 **框选补译漏字**（追加到当前译文层）、单框隐藏、全部 6 种文风与彩底描边切换。
+- **极速离线直译 + 双轨粗精并行 & 性能升级（`v0.5.2 – v0.5.6-alpha`）**：
+  - 集成多架构动态 CPU 后端（`llama.cpp` 全部 7 档 Android 变体自动评分选择，充分利用 `dotprod` / `i8mm` / ARMv9 指令集）。
+  - 新增纯离线 `OPUS-MT INT8 ONNX` 极速直译引擎（1–2 秒出粗译），并支持 **双轨并行模式**：前台先出极速粗译，后台基于 OCR 原文同步跑 GGUF 精译，侧边胶囊一键零等待切换。
+  - 修复单模型默认回退与日文误合句问题，对齐 `Hy-MT3` 官方术语/上文模板，跨页语境记忆持久化至本地且在「偏好」页与「实测」页可视可查。
+  - 全面升级 UI 与悬浮交互：统一物理弹簧动效与减弱动画兼容、可拖滑果冻分段器、悬浮胶囊底栏下滑收起/再点回顶/保滚动位置、任务进度卡，以及球旁锚定弹出悬浮菜单与气泡编辑卡。
 - **文风控制与上下文记忆**：
   - 适配腾讯混元 `Hy-MT3` 官方【风格控制】模板，内置 6 种预设（日常口语、韩漫张力、恋爱细腻、热血战斗、搞笑吐槽、奇幻古风），并支持采样温度调节（`0.0` / `0.22` / `0.42`）。
 - **开放模型中心 & 多线路国内直连**：
