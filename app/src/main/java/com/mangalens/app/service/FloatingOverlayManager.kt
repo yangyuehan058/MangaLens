@@ -362,6 +362,8 @@ class FloatingOverlayManager(
                 val t = result.timing
                 val msg = if (result.warning != null) {
                     result.warning
+                } else if (t.decodeTps > 0f) {
+                    "已译 ${t.bubbleCount} 处 · ${String.format("%.1f", t.totalMs / 1000f)}s (${String.format("%.1f", t.decodeTps)} tok/s)"
                 } else {
                     "已译 ${t.bubbleCount} 处 · ${String.format("%.1f", t.totalMs / 1000f)}s"
                 }

@@ -399,9 +399,27 @@ class PpOcrEngine(
                 }
             }
             if (bestIdx != 0 && bestIdx != lastIdx) {
-                // Convert logit to confidence if output looks un-normalized (or clamp if already softmaxed)
-                val prob = if (bestVal in 0f..1f && row.sum() in 0.98f..1.02f) {
-                    bestVal
+                // Fast single-pass confidence check: skip full softmax when logits are already probabilities
+                val prob = if (bestVal in 0f..1f) {
+                    var sum = 0f
+                    for (v in row) {
+                        if (v < -0.01f) {
+                            sum = -1f
+                            break
+                        }
+                        sum += v
+                        if (sum > 1.03f) {
+                            sum = -1f
+                            break
+                        }
+                    }
+                    if (sum in 0.98f..1.02f) {
+                        bestVal
+                    } else {
+                        var denom = 0.0
+                        for (v in row) denom += exp((v - bestVal).toDouble().coerceAtLeast(-20.0))
+                        (1.0 / denom).toFloat()
+                    }
                 } else {
                     var denom = 0.0
                     for (v in row) denom += exp((v - bestVal).toDouble().coerceAtLeast(-20.0))

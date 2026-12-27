@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "llama.h"
+#include "ggml-backend.h"
 
 #define LOG_TAG "MangaLensLlama"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
@@ -27,8 +28,17 @@ struct EngineState {
     std::string model_path;
     std::string chat_template;
     std::string architecture;
+    std::string native_lib_dir;
+    std::string cpu_backend_desc;
     int32_t n_ctx = 2048;
     int32_t n_threads = 4;
+    int32_t n_threads_batch = 4;
+    int64_t last_load_ms = 0;
+    int64_t last_prefill_ms = 0;
+    int64_t last_decode_ms = 0;
+    int32_t last_prompt_tok = 0;
+    int32_t last_gen_tok = 0;
+    std::string last_stop_reason = "none";
     std::atomic<bool> cancel_requested{false};
 };
 
@@ -47,12 +57,76 @@ void llama_log_cb(enum ggml_log_level level, const char * text, void *) {
     }
 }
 
+void query_cpu_backend_locked() {
+    ggml_backend_dev_t dev = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU);
+    if (!dev) {
+        g_state.cpu_backend_desc = "none";
+        return;
+    }
+    const char * desc = ggml_backend_dev_description(dev);
+    std::string out = (desc && desc[0]) ? std::string(desc) : "CPU";
+    ggml_backend_reg_t reg = ggml_backend_dev_backend_reg(dev);
+    if (reg) {
+        auto get_feats = reinterpret_cast<ggml_backend_get_features_t>(
+            ggml_backend_reg_get_proc_address(reg, "ggml_backend_get_features")
+        );
+        if (get_feats) {
+            struct ggml_backend_feature * feats = get_feats(reg);
+            std::string feat_list;
+            while (feats && feats->name != nullptr) {
+                if (!feat_list.empty()) feat_list += ",";
+                feat_list += feats->name;
+                feats++;
+            }
+            if (!feat_list.empty()) {
+                out += " [" + feat_list + "]";
+            }
+        }
+    }
+    g_state.cpu_backend_desc = out;
+    LOGI("Active CPU backend: %s", g_state.cpu_backend_desc.c_str());
+}
+
 void ensure_backend_locked() {
     if (!g_state.backend_inited) {
         llama_log_set(llama_log_cb, nullptr);
+#ifdef GGML_BACKEND_DL
+        if (!g_state.native_lib_dir.empty()) {
+            LOGI("Loading ggml dynamic backends from %s", g_state.native_lib_dir.c_str());
+            ggml_backend_load_all_from_path(g_state.native_lib_dir.c_str());
+        } else {
+            ggml_backend_load_all();
+        }
+#endif
         llama_backend_init();
+        query_cpu_backend_locked();
         g_state.backend_inited = true;
     }
+}
+
+std::string json_escape(const std::string & s) {
+    std::string out;
+    out.reserve(s.size() + 8);
+    for (unsigned char c : s) {
+        switch (c) {
+            case '\"': out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\b': out += "\\b"; break;
+            case '\f': out += "\\f"; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            default:
+                if (c < 0x20) {
+                    char buf[8];
+                    snprintf(buf, sizeof(buf), "\\u%04x", c);
+                    out += buf;
+                } else {
+                    out += static_cast<char>(c);
+                }
+        }
+    }
+    return out;
 }
 
 void unload_locked() {
@@ -145,19 +219,40 @@ bool has_stop_sequence(const std::string & text, const std::vector<std::string> 
 
 extern "C" {
 
+JNIEXPORT void JNICALL
+Java_com_mangalens_app_engine_LlamaBridge_nativeInitBackend(
+    JNIEnv * env,
+    jobject /* thiz */,
+    jstring jlibDir
+) {
+    std::string libDir = jstring_to_utf8(env, jlibDir);
+    std::lock_guard<std::mutex> lock(g_state.mutex);
+    if (!libDir.empty() && g_state.native_lib_dir.empty()) {
+        g_state.native_lib_dir = libDir;
+        LOGI("Configured native lib dir: %s", g_state.native_lib_dir.c_str());
+    }
+}
+
 JNIEXPORT jboolean JNICALL
 Java_com_mangalens_app_engine_LlamaBridge_nativeLoadModel(
     JNIEnv * env,
     jobject /* thiz */,
     jstring jpath,
     jint nCtx,
-    jint nThreads
+    jint nThreads,
+    jint nThreadsBatch
 ) {
     std::string path = jstring_to_utf8(env, jpath);
     std::lock_guard<std::mutex> lock(g_state.mutex);
     ensure_backend_locked();
 
-    if (g_state.model && g_state.model_path == path && g_state.n_ctx == nCtx && g_state.n_threads == nThreads) {
+    int32_t threads = nThreads > 0 ? nThreads : 4;
+    int32_t threadsBatch = nThreadsBatch > 0 ? nThreadsBatch : threads;
+    int32_t ctxSize = nCtx >= 512 ? nCtx : 2048;
+
+    if (g_state.model && g_state.model_path == path && g_state.n_ctx == ctxSize &&
+        g_state.n_threads == threads && g_state.n_threads_batch == threadsBatch) {
+        g_state.last_load_ms = 0;
         LOGI("Model already loaded: %s", path.c_str());
         return JNI_TRUE;
     }
@@ -174,15 +269,13 @@ Java_com_mangalens_app_engine_LlamaBridge_nativeLoadModel(
         return JNI_FALSE;
     }
 
-    int32_t threads = nThreads > 0 ? nThreads : 4;
-    int32_t ctxSize = nCtx >= 512 ? nCtx : 2048;
-
     llama_context_params cparams = llama_context_default_params();
     cparams.n_ctx = static_cast<uint32_t>(ctxSize);
     cparams.n_batch = 512;
     cparams.n_ubatch = 512;
     cparams.n_threads = threads;
-    cparams.n_threads_batch = threads;
+    cparams.n_threads_batch = threadsBatch;
+    cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_AUTO;
     cparams.no_perf = false;
 
     llama_context * ctx = llama_init_from_model(model, cparams);
@@ -198,6 +291,7 @@ Java_com_mangalens_app_engine_LlamaBridge_nativeLoadModel(
     g_state.model_path = path;
     g_state.n_ctx = ctxSize;
     g_state.n_threads = threads;
+    g_state.n_threads_batch = threadsBatch;
     g_state.architecture = read_meta_val(model, "general.architecture");
 
     const char * tmpl = llama_model_chat_template(model, nullptr);
@@ -205,9 +299,10 @@ Java_com_mangalens_app_engine_LlamaBridge_nativeLoadModel(
 
     auto t1 = std::chrono::steady_clock::now();
     auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(t1 - t0).count();
-    LOGI("Loaded %s (arch=%s, ctx=%d, threads=%d, tmplLen=%zu) in %lld ms",
-         path.c_str(), g_state.architecture.c_str(), ctxSize, threads,
-         g_state.chat_template.size(), static_cast<long long>(ms));
+    g_state.last_load_ms = static_cast<int64_t>(ms);
+    LOGI("Loaded %s (arch=%s, ctx=%d, threads=%d/%d, backend=%s, tmplLen=%zu) in %lld ms",
+         path.c_str(), g_state.architecture.c_str(), ctxSize, threads, threadsBatch,
+         g_state.cpu_backend_desc.c_str(), g_state.chat_template.size(), static_cast<long long>(ms));
     return JNI_TRUE;
 }
 
@@ -230,10 +325,33 @@ Java_com_mangalens_app_engine_LlamaBridge_nativeGetModelInfoJson(JNIEnv * env, j
     if (!g_state.model) {
         return utf8_to_jstring(env, "{}");
     }
-    std::string json = "{\"loaded\":true,\"arch\":\"" + g_state.architecture +
+    std::string json = "{\"loaded\":true,\"arch\":\"" + json_escape(g_state.architecture) +
                        "\",\"nCtx\":" + std::to_string(g_state.n_ctx) +
                        ",\"nThreads\":" + std::to_string(g_state.n_threads) +
-                       ",\"hasTemplate\":" + (g_state.chat_template.empty() ? "false" : "true") + "}";
+                       ",\"nThreadsBatch\":" + std::to_string(g_state.n_threads_batch) +
+                       ",\"backend\":\"" + json_escape(g_state.cpu_backend_desc) +
+                       "\",\"hasTemplate\":" + (g_state.chat_template.empty() ? "false" : "true") + "}";
+    return utf8_to_jstring(env, json);
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_mangalens_app_engine_LlamaBridge_nativeGetLastStatsJson(JNIEnv * env, jobject) {
+    std::lock_guard<std::mutex> lock(g_state.mutex);
+    double tps = g_state.last_decode_ms > 0
+        ? (g_state.last_gen_tok * 1000.0 / static_cast<double>(g_state.last_decode_ms))
+        : 0.0;
+    char tpsBuf[32];
+    snprintf(tpsBuf, sizeof(tpsBuf), "%.2f", tps);
+    std::string json = "{\"loadMs\":" + std::to_string(g_state.last_load_ms) +
+                       ",\"prefillMs\":" + std::to_string(g_state.last_prefill_ms) +
+                       ",\"decodeMs\":" + std::to_string(g_state.last_decode_ms) +
+                       ",\"promptTok\":" + std::to_string(g_state.last_prompt_tok) +
+                       ",\"genTok\":" + std::to_string(g_state.last_gen_tok) +
+                       ",\"tps\":" + tpsBuf +
+                       ",\"stopReason\":\"" + json_escape(g_state.last_stop_reason) +
+                       "\",\"backend\":\"" + json_escape(g_state.cpu_backend_desc) +
+                       "\",\"threads\":" + std::to_string(g_state.n_threads) +
+                       ",\"threadsBatch\":" + std::to_string(g_state.n_threads_batch) + "}";
     return utf8_to_jstring(env, json);
 }
 
@@ -413,16 +531,19 @@ Java_com_mangalens_app_engine_LlamaBridge_nativeGenerate(
     std::string output;
     output.reserve(1024);
     int32_t generated = 0;
+    std::string stop_reason = "max";
     char pieceBuf[256];
 
     for (int32_t step = 0; step < maxGen; ++step) {
         if (g_state.cancel_requested.load()) {
             LOGI("Generation cancelled at step %d", step);
+            stop_reason = "cancel";
             break;
         }
         llama_token tok = llama_sampler_sample(smpl, g_state.ctx, -1);
         if (llama_vocab_is_eog(g_state.vocab, tok) || tok == eos_tok || (eot_tok >= 0 && tok == eot_tok)) {
             LOGI("Hit EOS/EOG token %d at step %d", tok, step);
+            stop_reason = "eos";
             break;
         }
         int32_t n = llama_token_to_piece(g_state.vocab, tok, pieceBuf, sizeof(pieceBuf), 0, true);
@@ -446,18 +567,23 @@ Java_com_mangalens_app_engine_LlamaBridge_nativeGenerate(
         std::string cut;
         if (!stops.empty() && has_stop_sequence(output, stops, cut)) {
             LOGI("Hit stop word at step %d", step);
+            stop_reason = "stop";
             output = cut;
             break;
         }
 
         llama_batch_ext_clear(batch);
         int32_t idx = llama_batch_ext_add_token(batch, 0, tok);
-        if (idx < 0) break;
+        if (idx < 0) {
+            stop_reason = "error";
+            break;
+        }
         llama_pos pos = static_cast<llama_pos>(n_prompt + step);
         llama_batch_ext_set_pos(batch, idx, &pos);
         llama_batch_ext_set_output_logits(batch, idx, true);
         if (llama_process(g_state.ctx, LLAMA_PROCESS_TYPE_DECODE, batch) != 0) {
             LOGE("Decode step %d failed", step);
+            stop_reason = "error";
             break;
         }
     }
@@ -466,9 +592,14 @@ Java_com_mangalens_app_engine_LlamaBridge_nativeGenerate(
     auto prefill_ms = std::chrono::duration_cast<std::chrono::milliseconds>(t_prefill - t_start).count();
     auto decode_ms = std::chrono::duration_cast<std::chrono::milliseconds>(t_end - t_prefill).count();
     double tps = decode_ms > 0 ? (generated * 1000.0 / decode_ms) : 0.0;
-    LOGI("Generated %d tok (prompt=%d tok) prefill=%lldms decode=%lldms (%.2f tok/s)",
-         generated, n_prompt, static_cast<long long>(prefill_ms),
-         static_cast<long long>(decode_ms), tps);
+    g_state.last_prefill_ms = static_cast<int64_t>(prefill_ms);
+    g_state.last_decode_ms = static_cast<int64_t>(decode_ms);
+    g_state.last_prompt_tok = n_prompt;
+    g_state.last_gen_tok = generated;
+    g_state.last_stop_reason = stop_reason;
+    LOGI("Generated %d tok (prompt=%d tok, stop=%s) prefill=%lldms decode=%lldms (%.2f tok/s) backend=%s",
+         generated, n_prompt, stop_reason.c_str(), static_cast<long long>(prefill_ms),
+         static_cast<long long>(decode_ms), tps, g_state.cpu_backend_desc.c_str());
 
     llama_batch_ext_free(batch);
     llama_sampler_free(smpl);

@@ -14,8 +14,8 @@ android {
         applicationId = "com.mangalens.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "0.5.1-alpha"
+        versionCode = 9
+        versionName = "0.5.2-alpha"
 
         externalNativeBuild {
             cmake {
@@ -32,8 +32,7 @@ android {
                     "-DLLAMA_BUILD_SERVER=OFF",
                     "-DGGML_OPENMP=OFF",
                     "-DGGML_NATIVE=OFF",
-                    "-DGGML_LLAMAFILE=OFF",
-                    "-DBUILD_SHARED_LIBS=OFF"
+                    "-DGGML_LLAMAFILE=OFF"
                 )
                 cFlags += listOf("-O3", "-DNDEBUG")
                 cppFlags += listOf("-std=c++17", "-O3", "-DNDEBUG", "-fexceptions", "-frtti")

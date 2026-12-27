@@ -27,7 +27,7 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Memory
-import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Stop
@@ -259,7 +259,7 @@ fun HomeScreen(
 
         // Reading Order & Quick Series Switcher
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SectionHeader("阅读序与作品", icon = Icons.Outlined.MenuBook)
+            SectionHeader("阅读序与作品", icon = Icons.AutoMirrored.Outlined.MenuBook)
             SectionCard(contentPadding = 12.dp) {
                 SegmentedPillRow(
                     labels = ComicMode.entries.map { it.shortName },

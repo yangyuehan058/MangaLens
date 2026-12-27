@@ -12,7 +12,6 @@ if(NOT EXISTS "${LLAMA_CPP_DIR}/CMakeLists.txt")
     message(FATAL_ERROR "llama.cpp not found at ${LLAMA_CPP_DIR}. Run git clone first.")
 endif()
 
-set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_COMMON OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
@@ -33,8 +32,25 @@ set(GGML_CPU_KLEIDIAI OFF CACHE BOOL "" FORCE)
 if(NOT CMAKE_BUILD_TYPE STREQUAL "Release")
     add_compile_options(-O3 -DNDEBUG)
 endif()
-if(ANDROID_ABI STREQUAL "x86_64")
-    set(GGML_SSE42 ON CACHE BOOL "" FORCE)
+
+if(ANDROID_ABI STREQUAL "arm64-v8a")
+    # Build official llama.cpp ARM64 CPU backend variants (armv8.0, dotprod, fp16, i8mm, sve2, sme)
+    # and dispatch at runtime via ggml_backend_load_all_from_path(nativeLibraryDir).
+    # Ensure MODULE backend .so files land in AGP's jniLibs output directory.
+    if(DEFINED CMAKE_LIBRARY_OUTPUT_DIRECTORY AND NOT CMAKE_LIBRARY_OUTPUT_DIRECTORY STREQUAL "")
+        set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_LIBRARY_OUTPUT_DIRECTORY}")
+    endif()
+    set(BUILD_SHARED_LIBS ON CACHE BOOL "" FORCE)
+    set(GGML_BACKEND_DL ON CACHE BOOL "" FORCE)
+    set(GGML_CPU_ALL_VARIANTS ON CACHE BOOL "" FORCE)
+    set(GGML_CPU_ARM_ARCH "" CACHE STRING "" FORCE)
+else()
+    set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+    set(GGML_BACKEND_DL OFF CACHE BOOL "" FORCE)
+    set(GGML_CPU_ALL_VARIANTS OFF CACHE BOOL "" FORCE)
+    if(ANDROID_ABI STREQUAL "x86_64")
+        set(GGML_SSE42 ON CACHE BOOL "" FORCE)
+    endif()
 endif()
 
 add_subdirectory("${LLAMA_CPP_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/llama_build" EXCLUDE_FROM_ALL)
@@ -42,6 +58,10 @@ add_subdirectory("${LLAMA_CPP_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/llama_build" EX
 add_library(mangalens_llama SHARED
     llama_jni.cpp
 )
+
+if(GGML_BACKEND_DL)
+    target_compile_definitions(mangalens_llama PRIVATE GGML_BACKEND_DL)
+endif()
 
 target_include_directories(mangalens_llama PRIVATE
     "${LLAMA_CPP_DIR}/include"

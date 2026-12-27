@@ -200,7 +200,15 @@ data class PipelineTiming(
     val translateMs: Long = 0,
     val totalMs: Long = 0,
     val bubbleCount: Int = 0,
-    val modelName: String = ""
+    val modelName: String = "",
+    val loadMs: Long = 0,
+    val prefillMs: Long = 0,
+    val decodeMs: Long = 0,
+    val promptTok: Int = 0,
+    val genTok: Int = 0,
+    val decodeTps: Float = 0f,
+    val stopReason: String = "",
+    val cpuBackend: String = ""
 )
 
 data class PipelineResult(

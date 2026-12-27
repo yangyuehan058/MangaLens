@@ -27,7 +27,7 @@ import androidx.compose.material.icons.outlined.BatterySaver
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FormatColorText
-import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Translate
@@ -107,7 +107,7 @@ fun SettingsScreen(
 
         // Per-series character & context profiles
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SectionHeader("作品预设（独立术语与语境）", icon = Icons.Outlined.MenuBook)
+            SectionHeader("作品预设（独立术语与语境）", icon = Icons.AutoMirrored.Outlined.MenuBook)
             SectionCard(contentPadding = 14.dp) {
                 Text(
                     "每部漫画单独保存阅读序、文风、角色口吻、术语表与最近 8 句跨页记忆，切书不串台。",
@@ -342,7 +342,12 @@ fun SettingsScreen(
                     valueRange = 2f..8f,
                     steps = 5
                 )
-                Spacer(Modifier.height(4.dp))
+                Text(
+                    "天玑 9300 / 骁龙 8 系全大核建议 4–6 核（预填充自动启用多核）",
+                    style = ty.labelSmall,
+                    color = cs.onSurfaceVariant
+                )
+                Spacer(Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -354,8 +359,8 @@ fun SettingsScreen(
                 Slider(
                     value = settings.idleUnloadMinutes.toFloat(),
                     onValueChange = { v -> onUpdate { it.copy(idleUnloadMinutes = v.toInt()) } },
-                    valueRange = 1f..15f,
-                    steps = 13
+                    valueRange = 1f..30f,
+                    steps = 28
                 )
                 HorizontalDivider(thickness = 0.5.dp, color = cs.outlineVariant)
                 Spacer(Modifier.height(6.dp))

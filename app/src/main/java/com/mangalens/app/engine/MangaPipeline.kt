@@ -161,20 +161,43 @@ class MangaPipeline(
         val groupTranslations = LinkedHashMap<Int, String>()
         var warning: String? = null
         val modelLabel = activeSpec?.displayName ?: "未安装模型"
+        var lastLoadMs = 0L
+        var sumPrefillMs = 0L
+        var sumDecodeMs = 0L
+        var sumPromptTok = 0
+        var sumGenTok = 0
+        var lastStopReason = ""
+        var cpuBackend = ""
+        val deviceProfile = DeviceProfiler.inspect(context)
+        val dynamicCtx = if (deviceProfile.totalRamMB >= 5500L) 1536 else 1024
+        val threadsBatch = deviceProfile.cpuCores.coerceIn(4, 8)
+
+        fun recordGenStats() {
+            val st = LlamaBridge.lastStats()
+            sumPrefillMs += st.prefillMs
+            sumDecodeMs += st.decodeMs
+            sumPromptTok += st.promptTok
+            sumGenTok += st.genTok
+            if (st.stopReason.isNotBlank()) lastStopReason = st.stopReason
+            if (st.backend.isNotBlank()) cpuBackend = st.backend
+        }
 
         if (activeSpec == null || modelFile == null || !modelFile.exists()) {
             warning = "尚未安装本地翻译模型，请前往「模型」页下载或导入"
             llmUnits.forEach { groupTranslations[it.bubble.id] = it.text }
         } else {
             onProgress?.invoke("3/3 加载 ${activeSpec.displayName}…")
-            val dynamicCtx = if (DeviceProfiler.inspect(context).totalRamMB >= 5500L) 1536 else 1024
             val ctxLimit = if (dynamicCtx >= 1536) 6 else 4
             val loaded = LlamaBridge.ensureLoaded(
                 modelFile = modelFile,
                 nCtx = dynamicCtx,
                 nThreads = settings.llmThreads,
+                nThreadsBatch = threadsBatch,
                 idleUnloadMinutes = settings.idleUnloadMinutes
             )
+            val loadStats = LlamaBridge.lastStats()
+            lastLoadMs = loadStats.loadMs
+            if (loadStats.backend.isNotBlank()) cpuBackend = loadStats.backend
             if (!loaded) {
                 warning = "模型加载失败：请检查可用内存或文件完整性"
                 llmUnits.forEach { groupTranslations[it.bubble.id] = it.text }
@@ -199,6 +222,9 @@ class MangaPipeline(
                     onProgress?.invoke(label)
 
                     val expectedIds = chunk.map { it.bubble.id }
+                    val isSingleSentence = chunk.size == 1
+                    val promptContextLimit = if (isSingleSentence) minOf(ctxLimit, 3) else ctxLimit
+                    val promptGlossary = if (isSingleSentence) settings.glossary.take(8) else settings.glossary
                     val payload = PromptAdapters.buildBatchPrompt(
                         adapterId = activeSpec.promptAdapterId,
                         items = chunk,
@@ -206,8 +232,8 @@ class MangaPipeline(
                         targetLang = settings.targetLang,
                         style = settings.translationStyle,
                         customStyleNote = settings.customStyleNote,
-                        glossary = settings.glossary,
-                        previousContext = rollingContext.takeLast(ctxLimit)
+                        glossary = promptGlossary,
+                        previousContext = rollingContext.takeLast(promptContextLimit)
                     )
                     val maxTok = (chunk.sumOf { it.text.length } * 2 + 80).coerceIn(128, 680)
                     val rawOut = LlamaBridge.generate(
@@ -219,6 +245,7 @@ class MangaPipeline(
                         stopWords = payload.stopWords,
                         idleUnloadMinutes = settings.idleUnloadMinutes
                     )
+                    recordGenStats()
                     Log.d(TAG, "Chunk ${ci + 1}/${chunks.size} [${activeSpec.promptAdapterId}/${settings.translationStyle.name}] raw:\n$rawOut")
                     groupTranslations.putAll(TranslationParser.parseBatchOutput(rawOut, expectedIds))
 
@@ -231,8 +258,8 @@ class MangaPipeline(
                             targetLang = settings.targetLang,
                             style = settings.translationStyle,
                             customStyleNote = settings.customStyleNote,
-                            glossary = settings.glossary,
-                            previousContext = rollingContext
+                            glossary = settings.glossary.take(8),
+                            previousContext = rollingContext.takeLast(3)
                         )
                         val singleRaw = LlamaBridge.generate(
                             systemPrompt = sp.systemPrompt,
@@ -243,6 +270,7 @@ class MangaPipeline(
                             stopWords = sp.stopWords,
                             idleUnloadMinutes = settings.idleUnloadMinutes
                         )
+                        recordGenStats()
                         val cleaned = TranslationParser.cleanOutput(singleRaw)
                         if (cleaned.isNotEmpty()) {
                             groupTranslations[miss.bubble.id] = cleaned
@@ -276,6 +304,7 @@ class MangaPipeline(
                                 stopWords = polishPayload.stopWords,
                                 idleUnloadMinutes = settings.idleUnloadMinutes
                             )
+                            recordGenStats()
                             val polished = TranslationParser.parseBatchOutput(
                                 polishRaw,
                                 draftPairs.map { it.first }
@@ -296,6 +325,7 @@ class MangaPipeline(
                         val expandedPartial = SentenceMerger.expandTranslations(mergedGroups, groupTranslations)
                         val partialBubbles = buildRenderedList(ocrItems, expandedPartial, bgSamples)
                         if (partialBubbles.isNotEmpty()) {
+                            val partialTps = if (sumDecodeMs > 0) sumGenTok * 1000f / sumDecodeMs else 0f
                             onPartialResult(
                                 PipelineResult(
                                     bubbles = partialBubbles,
@@ -305,7 +335,15 @@ class MangaPipeline(
                                         translateMs = SystemClock.elapsedRealtime() - trStart,
                                         totalMs = SystemClock.elapsedRealtime() - totalStart,
                                         bubbleCount = partialBubbles.size,
-                                        modelName = modelLabel
+                                        modelName = modelLabel,
+                                        loadMs = lastLoadMs,
+                                        prefillMs = sumPrefillMs,
+                                        decodeMs = sumDecodeMs,
+                                        promptTok = sumPromptTok,
+                                        genTok = sumGenTok,
+                                        decodeTps = partialTps,
+                                        stopReason = lastStopReason,
+                                        cpuBackend = cpuBackend
                                     )
                                 )
                             )
@@ -330,6 +368,7 @@ class MangaPipeline(
         }
 
         val totalMs = SystemClock.elapsedRealtime() - totalStart
+        val decodeTps = if (sumDecodeMs > 0) sumGenTok * 1000f / sumDecodeMs else 0f
         val suffix = buildString {
             if (settings.sourceLang == Lang.AUTO) append(" · ${detectedScriptHint.chineseName}")
             if (mergedCount > 0) append(" · 合句$mergedCount")
@@ -343,7 +382,15 @@ class MangaPipeline(
                 translateMs = trMs,
                 totalMs = totalMs,
                 bubbleCount = rendered.size,
-                modelName = "$modelLabel · ${settings.translationStyle.shortName}$suffix"
+                modelName = "$modelLabel · ${settings.translationStyle.shortName}$suffix",
+                loadMs = lastLoadMs,
+                prefillMs = sumPrefillMs,
+                decodeMs = sumDecodeMs,
+                promptTok = sumPromptTok,
+                genTok = sumGenTok,
+                decodeTps = decodeTps,
+                stopReason = lastStopReason,
+                cpuBackend = cpuBackend
             ),
             warning = warning
         )
@@ -456,11 +503,13 @@ class MangaPipeline(
     ): String {
         val activeSpec = modelRegistry.getActiveLlmSpec(settings.activeLlmModelId) ?: return sourceText
         val file = modelRegistry.getInstalledModelFile(activeSpec) ?: return sourceText
-        val dynamicCtx = if (DeviceProfiler.inspect(context).totalRamMB >= 5500L) 1536 else 1024
-        if (!LlamaBridge.ensureLoaded(file, nCtx = dynamicCtx, nThreads = settings.llmThreads, idleUnloadMinutes = settings.idleUnloadMinutes)) {
+        val prof = DeviceProfiler.inspect(context)
+        val dynamicCtx = if (prof.totalRamMB >= 5500L) 1536 else 1024
+        val threadsBatch = prof.cpuCores.coerceIn(4, 8)
+        if (!LlamaBridge.ensureLoaded(file, nCtx = dynamicCtx, nThreads = settings.llmThreads, nThreadsBatch = threadsBatch, idleUnloadMinutes = settings.idleUnloadMinutes)) {
             return sourceText
         }
-        val ctx = seriesContextDeque(settings.activeSeriesId).toList()
+        val ctx = seriesContextDeque(settings.activeSeriesId).toList().takeLast(3)
         val sp = PromptAdapters.buildSingleRetryPrompt(
             adapterId = activeSpec.promptAdapterId,
             text = sourceText,
@@ -468,7 +517,7 @@ class MangaPipeline(
             targetLang = settings.targetLang,
             style = settings.translationStyle,
             customStyleNote = settings.customStyleNote,
-            glossary = settings.glossary,
+            glossary = settings.glossary.take(8),
             previousContext = ctx
         )
         val raw = LlamaBridge.generate(
@@ -490,8 +539,10 @@ class MangaPipeline(
     ): String {
         val activeSpec = modelRegistry.getActiveLlmSpec(settings.activeLlmModelId) ?: return draftTranslation
         val file = modelRegistry.getInstalledModelFile(activeSpec) ?: return draftTranslation
-        val dynamicCtx = if (DeviceProfiler.inspect(context).totalRamMB >= 5500L) 1536 else 1024
-        if (!LlamaBridge.ensureLoaded(file, nCtx = dynamicCtx, nThreads = settings.llmThreads, idleUnloadMinutes = settings.idleUnloadMinutes)) {
+        val prof = DeviceProfiler.inspect(context)
+        val dynamicCtx = if (prof.totalRamMB >= 5500L) 1536 else 1024
+        val threadsBatch = prof.cpuCores.coerceIn(4, 8)
+        if (!LlamaBridge.ensureLoaded(file, nCtx = dynamicCtx, nThreads = settings.llmThreads, nThreadsBatch = threadsBatch, idleUnloadMinutes = settings.idleUnloadMinutes)) {
             return draftTranslation
         }
         val sp = PromptAdapters.buildPolishSinglePrompt(

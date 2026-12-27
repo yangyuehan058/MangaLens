@@ -251,6 +251,37 @@ fun DebugTestScreen(
                     TimingStat("翻译", "${timing.translateMs}ms")
                     TimingStat("总计", String.format("%.1fs", timing.totalMs / 1000f))
                 }
+                if (timing.genTok > 0 || timing.loadMs > 0 || timing.cpuBackend.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    HorizontalDivider(thickness = 0.5.dp, color = cs.outlineVariant)
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        TimingStat("加载", if (timing.loadMs > 0) "${timing.loadMs}ms" else "已驻留")
+                        TimingStat("预填充", "${timing.prefillMs}ms")
+                        TimingStat("解码", "${timing.decodeMs}ms")
+                        TimingStat(
+                            "速率",
+                            if (timing.decodeTps > 0f) String.format("%.1f tok/s", timing.decodeTps) else "-"
+                        )
+                    }
+                    if (timing.cpuBackend.isNotBlank() || timing.promptTok > 0) {
+                        Spacer(Modifier.height(6.dp))
+                        val meta = buildString {
+                            if (timing.promptTok > 0 || timing.genTok > 0) {
+                                append("Token ${timing.promptTok}→${timing.genTok}")
+                                if (timing.stopReason.isNotBlank()) append(" (${timing.stopReason})")
+                            }
+                            if (timing.cpuBackend.isNotBlank()) {
+                                if (isNotEmpty()) append(" · ")
+                                append(timing.cpuBackend)
+                            }
+                        }
+                        Text(meta, style = ty.labelSmall, color = cs.onSurfaceVariant)
+                    }
+                }
                 Spacer(Modifier.height(8.dp))
                 HorizontalDivider(thickness = 0.5.dp, color = cs.outlineVariant)
                 Spacer(Modifier.height(6.dp))
