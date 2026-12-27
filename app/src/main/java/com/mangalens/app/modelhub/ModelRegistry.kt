@@ -92,6 +92,19 @@ class ModelRegistry(private val context: Context) {
     fun getInstalledGgufSpec(): ModelSpec? =
         _catalog.value.firstOrNull { it.category == "translation_llm" && it.engine == "llama_cpp" && isInstalled(it) }
 
+    fun getInstalledFastSpec(preferredId: String): ModelSpec? {
+        val fasts = _catalog.value.filter { it.category == "translation_llm" && it.engine == "onnx_nmt" }
+        return fasts.firstOrNull { it.id == preferredId && isInstalled(it) } ?: fasts.firstOrNull { isInstalled(it) }
+    }
+
+    fun getInstalledRefinedSpec(preferredId: String): ModelSpec? {
+        val refineds = _catalog.value.filter { it.category == "translation_llm" && it.engine == "llama_cpp" }
+        return refineds.firstOrNull { it.id == preferredId && isInstalled(it) } ?: refineds.firstOrNull { isInstalled(it) }
+    }
+
+    fun isDualTrackReady(fastId: String, refinedId: String): Boolean =
+        getInstalledFastSpec(fastId) != null && getInstalledRefinedSpec(refinedId) != null
+
     fun installedSizeBytes(): Long {
         return modelsRootDir.walkTopDown()
             .filter { it.isFile && !it.name.endsWith(".part") }

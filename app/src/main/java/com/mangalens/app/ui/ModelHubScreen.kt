@@ -48,6 +48,7 @@ import com.mangalens.app.core.DeviceProfiler
 import com.mangalens.app.core.DownloadRoute
 import com.mangalens.app.core.FitLevel
 import com.mangalens.app.core.ModelSpec
+import com.mangalens.app.core.TranslationRunMode
 import com.mangalens.app.modelhub.DownloadTaskState
 import com.mangalens.app.ui.components.LeadingIconBox
 import com.mangalens.app.ui.components.SectionHeader
@@ -69,6 +70,9 @@ fun ModelHubScreen(
     catalog: List<ModelSpec>,
     installedIds: Set<String>,
     activeLlmId: String,
+    translationRunMode: TranslationRunMode = TranslationRunMode.SINGLE,
+    dualFastModelId: String = "nmt-opus-fast-int8",
+    dualRefinedModelId: String = "tx-hymt3-1.8b-q4km",
     downloadRoute: DownloadRoute,
     routeLatencies: Map<DownloadRoute, Long>,
     isProbingRoutes: Boolean,
@@ -79,6 +83,8 @@ fun ModelHubScreen(
     onDownload: (ModelSpec) -> Unit,
     onPause: (String) -> Unit,
     onActivate: (ModelSpec) -> Unit,
+    onSetDualSlot: (ModelSpec) -> Unit = {},
+    onToggleRunMode: (TranslationRunMode) -> Unit = {},
     onUninstall: (ModelSpec) -> Unit,
     onImportLocalGguf: (Uri) -> Unit
 ) {
@@ -90,6 +96,10 @@ fun ModelHubScreen(
 
     val llms = catalog.filter { it.category == "translation_llm" }
     val ocrPacks = catalog.filter { it.category == "ocr_pack" }
+    val fastSpec = llms.firstOrNull { it.id == dualFastModelId && it.id in installedIds }
+        ?: llms.firstOrNull { it.engine == "onnx_nmt" && it.id in installedIds }
+    val refSpec = llms.firstOrNull { it.id == dualRefinedModelId && it.id in installedIds }
+        ?: llms.firstOrNull { it.engine == "llama_cpp" && it.id in installedIds }
     val installedMb = installedStorageBytes / (1024f * 1024f)
     val totalSpacePoolMb = (installedMb + deviceProfile.freeStorageMB).coerceAtLeast(1f)
     val usageRatio = (installedMb / totalSpacePoolMb).coerceIn(0f, 1f)
@@ -160,21 +170,51 @@ fun ModelHubScreen(
         }
 
         item {
+            DualTrackConfigCard(
+                runMode = translationRunMode,
+                fastSpec = fastSpec,
+                refinedSpec = refSpec,
+                totalRamMB = deviceProfile.totalRamMB,
+                onSelectRunMode = onToggleRunMode
+            )
+        }
+
+        item {
             SectionHeader("翻译模型（极速 ONNX / 精译 GGUF）", icon = Icons.Outlined.Memory)
         }
 
         item {
             SectionCard {
                 llms.forEachIndexed { idx, spec ->
+                    val dualTag = when {
+                        translationRunMode != TranslationRunMode.DUAL_PARALLEL -> null
+                        spec.id in installedIds && spec.id == fastSpec?.id -> "粗译轨"
+                        spec.id in installedIds && spec.id == refSpec?.id -> "精译轨"
+                        else -> null
+                    }
                     ModelRow(
                         spec = spec,
                         fit = DeviceProfiler.evaluateFit(deviceProfile, spec),
                         installed = spec.id in installedIds,
-                        isActive = spec.id == activeLlmId && spec.id in installedIds,
+                        isActive = if (translationRunMode == TranslationRunMode.DUAL_PARALLEL) {
+                            dualTag != null
+                        } else {
+                            spec.id == activeLlmId && spec.id in installedIds
+                        },
+                        activeLabel = dualTag ?: "使用中",
+                        secondarySlotActionLabel = when {
+                            spec.id !in installedIds -> null
+                            translationRunMode == TranslationRunMode.DUAL_PARALLEL && spec.engine == "onnx_nmt" && spec.id != fastSpec?.id -> "设为粗译轨"
+                            translationRunMode == TranslationRunMode.DUAL_PARALLEL && spec.engine == "llama_cpp" && spec.id != refSpec?.id -> "设为精译轨"
+                            else -> null
+                        },
                         task = tasks[spec.id],
                         onDownload = { onDownload(spec) },
                         onPause = { onPause(spec.id) },
-                        onActivate = { onActivate(spec) },
+                        onActivate = {
+                            if (translationRunMode == TranslationRunMode.DUAL_PARALLEL) onSetDualSlot(spec)
+                            else onActivate(spec)
+                        },
                         onUninstall = { onUninstall(spec) }
                     )
                     if (idx < llms.lastIndex) {
@@ -289,11 +329,76 @@ private fun MetricItem(label: String, value: String) {
 }
 
 @Composable
+private fun DualTrackConfigCard(
+    runMode: TranslationRunMode,
+    fastSpec: ModelSpec?,
+    refinedSpec: ModelSpec?,
+    totalRamMB: Long,
+    onSelectRunMode: (TranslationRunMode) -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    val ty = MaterialTheme.typography
+    val isDark = cs.background.red < 0.3f
+    val okColor = if (isDark) StatusOkDark else StatusOkLight
+    val okBg = if (isDark) StatusOkBgDark else StatusOkBgLight
+    val warnColor = if (isDark) StatusWarnDark else StatusWarnLight
+    val warnBg = if (isDark) StatusWarnBgDark else StatusWarnBgLight
+
+    SectionCard(contentPadding = 14.dp) {
+        Text("运行模式", style = ty.titleSmall)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            runMode.description,
+            style = ty.labelSmall,
+            color = cs.onSurfaceVariant
+        )
+        Spacer(Modifier.height(10.dp))
+        SegmentedPillRow(
+            labels = TranslationRunMode.entries.map { it.shortName },
+            selectedIndex = TranslationRunMode.entries.indexOf(runMode),
+            onSelect = { onSelectRunMode(TranslationRunMode.entries[it]) },
+            height = 40.dp
+        )
+        if (runMode == TranslationRunMode.DUAL_PARALLEL) {
+            Spacer(Modifier.height(12.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("粗译轨 (极速 ONNX)", style = ty.labelSmall, color = cs.onSurfaceVariant)
+                    StatusBadge(
+                        text = fastSpec?.let { "已装 · ${it.quantization}" } ?: "请先下载下方极速包",
+                        containerColor = if (fastSpec != null) okBg else warnBg,
+                        contentColor = if (fastSpec != null) okColor else warnColor
+                    )
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("精译轨 (GGUF 大模型)", style = ty.labelSmall, color = cs.onSurfaceVariant)
+                    StatusBadge(
+                        text = refinedSpec?.let { "已装 · ${it.quantization}" } ?: "请先下载任一 GGUF",
+                        containerColor = if (refinedSpec != null) okBg else warnBg,
+                        contentColor = if (refinedSpec != null) okColor else warnColor
+                    )
+                }
+            }
+            if (totalRamMB < 5800L) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "提示：当前运行内存 < 6GB，双轨同时驻留可能偏紧；如遇闪退建议改用单模型模式。",
+                    style = ty.labelSmall,
+                    color = warnColor
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun ModelRow(
     spec: ModelSpec,
     fit: FitLevel,
     installed: Boolean,
     isActive: Boolean,
+    activeLabel: String = "使用中",
+    secondarySlotActionLabel: String? = null,
     task: DownloadTaskState?,
     onDownload: () -> Unit,
     onPause: () -> Unit,
@@ -311,7 +416,7 @@ private fun ModelRow(
     val badgeText = when {
         spec.comingSoon -> "即将支持"
         spec.isBuiltin -> "已内置"
-        isActive -> "使用中"
+        isActive -> activeLabel
         else -> fit.label
     }
     val (badgeBg, badgeFg) = when {
@@ -396,7 +501,9 @@ private fun ModelRow(
             ) {
                 if (installed) {
                     if (spec.category == "translation_llm" && !isActive) {
-                        TextButton(onClick = onActivate) { Text("设为默认") }
+                        TextButton(onClick = onActivate) {
+                            Text(secondarySlotActionLabel ?: "设为默认")
+                        }
                     }
                     IconButton(onClick = onUninstall, modifier = Modifier.size(36.dp)) {
                         Icon(

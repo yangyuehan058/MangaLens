@@ -52,6 +52,28 @@ enum class ThemeMode(val displayName: String) {
     DARK("炭墨深色")
 }
 
+enum class TranslationRunMode(
+    val displayName: String,
+    val shortName: String,
+    val description: String
+) {
+    SINGLE(
+        displayName = "单模型模式",
+        shortName = "单模型",
+        description = "按「模型」页设为默认的单个模型运行（极速或精译）"
+    ),
+    DUAL_PARALLEL(
+        displayName = "粗译 → 精译并行",
+        shortName = "双轨并行",
+        description = "先 1–2 秒出极速粗译，后台同步跑大模型精译；不顺眼点「精 ✓」零等待切换"
+    )
+}
+
+enum class TranslationTier {
+    DRAFT,
+    REFINED
+}
+
 enum class DownloadRoute(
     val displayName: String,
     val shortName: String,
@@ -191,7 +213,10 @@ data class TranslatedBubble(
     val sourceText: String,
     val translatedText: String,
     val ocrConfidence: Float,
-    val bgSample: BgSample
+    val bgSample: BgSample,
+    val draftText: String = translatedText,
+    val refinedText: String? = null,
+    val tier: TranslationTier = TranslationTier.DRAFT
 )
 
 data class PipelineTiming(
@@ -211,10 +236,20 @@ data class PipelineTiming(
     val cpuBackend: String = ""
 )
 
+data class PreparedPageContext(
+    val sessionId: Long,
+    val ocrItems: List<OcrItem>,
+    val bgSamples: Map<Int, BgSample>,
+    val baseBubbles: List<TranslatedBubble>,
+    val baseTiming: PipelineTiming,
+    val detectedScriptHint: Lang
+)
+
 data class PipelineResult(
     val bubbles: List<TranslatedBubble>,
     val timing: PipelineTiming,
-    val warning: String? = null
+    val warning: String? = null,
+    val preparedForRefine: PreparedPageContext? = null
 )
 
 @Serializable

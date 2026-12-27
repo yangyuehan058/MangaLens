@@ -28,6 +28,7 @@ import com.mangalens.app.MainActivity
 import com.mangalens.app.MangaLensApp
 import com.mangalens.app.R
 import com.mangalens.app.core.BitmapUtils
+import com.mangalens.app.core.TranslationTier
 import com.mangalens.app.engine.LlamaBridge
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +51,8 @@ class ScreenCaptureService : Service() {
     private var captureHandler: Handler? = null
     private var overlayManager: FloatingOverlayManager? = null
     private var translateJob: Job? = null
+    private var refineJob: Job? = null
+    private var activeSessionId: Long = 0L
     private var scrollWatchJob: Job? = null
     private var lastOverlayBaselineLuma: ByteArray? = null
     private var lastSettledLuma: ByteArray? = null
@@ -107,10 +110,46 @@ class ScreenCaptureService : Service() {
                     onDone(text)
                 }
             },
+            onRefineBubble = { bubble, onDone ->
+                scope.launch {
+                    overlayManager?.showStatus("正在基于原文精译该句…")
+                    val text = app.pipeline.refineSingleFromSource(bubble.sourceText, app.settingsStore.current)
+                    overlayManager?.showStatus(null)
+                    onDone(text)
+                }
+            },
             onPolishBubble = { bubble, draft, onDone ->
                 scope.launch {
                     val text = app.pipeline.polishSingle(bubble.sourceText, draft, app.settingsStore.current)
                     onDone(text)
+                }
+            },
+            onToggleRefineTier = {
+                val om = overlayManager ?: return@FloatingOverlayManager
+                if (!om.hasRefinedAvailable()) return@FloatingOverlayManager
+                val nextTier = if (om.currentTier() == TranslationTier.REFINED) {
+                    TranslationTier.DRAFT
+                } else TranslationTier.REFINED
+                om.switchAllTier(nextTier)
+                om.setRefinePillState(
+                    if (nextTier == TranslationTier.REFINED) FloatingOverlayManager.RefinePillState.SHOWING_REFINED
+                    else FloatingOverlayManager.RefinePillState.READY_DRAFT
+                )
+                om.showStatus(if (nextTier == TranslationTier.REFINED) "已切换精译" else "已切回粗译")
+                scope.launch {
+                    delay(1200L)
+                    overlayManager?.showStatus(null)
+                }
+            },
+            onCancelRefine = {
+                refineJob?.cancel()
+                refineJob = null
+                app.pipeline.cancelActiveSession()
+                overlayManager?.setRefinePillState(FloatingOverlayManager.RefinePillState.HIDDEN)
+                overlayManager?.showStatus("已取消后台精译")
+                scope.launch {
+                    delay(1200L)
+                    overlayManager?.showStatus(null)
                 }
             },
             onAddGlossary = { src, tgt -> app.settingsStore.addGlossary(src, tgt) },
@@ -233,9 +272,18 @@ class ScreenCaptureService : Service() {
             overlayManager?.showStatus("正在翻译当前页…")
             return
         }
+        val appRef = application as MangaLensApp
+        // Cancel any lingering background refine from previous page immediately
+        refineJob?.cancel()
+        refineJob = null
+        appRef.pipeline.cancelActiveSession()
+        overlayManager?.setRefinePillState(FloatingOverlayManager.RefinePillState.HIDDEN)
+
         translateJob = scope.launch {
-            val app = application as MangaLensApp
+            val app = appRef
             val settings = app.settingsStore.current
+            val sessionId = app.pipeline.nextSessionId()
+            activeSessionId = sessionId
             overlayManager?.updateStyle(
                 settings.comicMode,
                 settings.layoutStyle,
@@ -270,6 +318,7 @@ class ScreenCaptureService : Service() {
                 bitmap = frame,
                 settings = settings,
                 useCache = true,
+                sessionId = sessionId,
                 onProgress = { msg -> overlayManager?.showStatus(msg) },
                 onPartialResult = { partial ->
                     // Show early bubbles immediately while remaining chunks finish translating!
@@ -286,6 +335,42 @@ class ScreenCaptureService : Service() {
             overlayManager?.renderResult(
                 result, fw, fh, settings.showOriginalBorderHint, isPartial = false
             )
+
+            // Dual-track concurrent Phase 2: launch GGUF refined pass right after fast draft renders
+            val prepared = result.preparedForRefine
+            if (prepared != null && activeSessionId == sessionId) {
+                overlayManager?.setRefinePillState(FloatingOverlayManager.RefinePillState.REFINING)
+                refineJob = scope.launch {
+                    val refined = app.pipeline.refinePreparedPage(
+                        prepared = prepared,
+                        settings = settings,
+                        onProgress = { msg ->
+                            if (activeSessionId == sessionId) {
+                                overlayManager?.setRefinePillState(
+                                    FloatingOverlayManager.RefinePillState.REFINING,
+                                    labelOverride = if (msg.contains("加载")) "精译加载中…" else "精译中…"
+                                )
+                            }
+                        }
+                    )
+                    if (refined != null && activeSessionId == sessionId) {
+                        val auto = settings.autoSwitchToRefined
+                        overlayManager?.mergeRefinedResults(refined.bubbles, autoSwitch = auto)
+                        overlayManager?.setRefinePillState(
+                            if (auto) FloatingOverlayManager.RefinePillState.SHOWING_REFINED
+                            else FloatingOverlayManager.RefinePillState.READY_DRAFT
+                        )
+                        overlayManager?.showStatus(
+                            if (auto) "已自动切换精译（点「切回粗译」对比）"
+                            else "精译已就绪，点「精 ✓」零等待切换"
+                        )
+                        delay(1800L)
+                        overlayManager?.showStatus(null)
+                    } else if (activeSessionId == sessionId) {
+                        overlayManager?.setRefinePillState(FloatingOverlayManager.RefinePillState.HIDDEN)
+                    }
+                }
+            }
 
             // CRITICAL FIX: Wait for SurfaceFlinger to composite the new translation overlay,
             // THEN capture the post-overlay frame as the scroll-watcher baseline so the overlay
@@ -389,6 +474,10 @@ class ScreenCaptureService : Service() {
                             sawScrollMotion = true
                             lastSettledLuma = cur
                             if (curSettings.autoClearOnScroll) {
+                                activeSessionId = -1L
+                                refineJob?.cancel()
+                                refineJob = null
+                                app.pipeline.cancelActiveSession()
                                 overlayManager?.clearTranslationOverlay()
                             }
                         }
@@ -465,6 +554,8 @@ class ScreenCaptureService : Service() {
         _isRunning.value = false
         scrollWatchJob?.cancel()
         translateJob?.cancel()
+        refineJob?.cancel()
+        (application as? MangaLensApp)?.pipeline?.cancelActiveSession()
         scope.cancel()
         overlayManager?.destroy()
         overlayManager = null

@@ -43,6 +43,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -62,6 +63,7 @@ import com.mangalens.app.core.AppSettings
 import com.mangalens.app.core.ComicMode
 import com.mangalens.app.core.Lang
 import com.mangalens.app.core.ModelSpec
+import com.mangalens.app.core.TranslationRunMode
 import com.mangalens.app.core.TranslationStyle
 import com.mangalens.app.ui.components.BrandMark
 import com.mangalens.app.ui.components.LeadingIconBox
@@ -83,12 +85,16 @@ import com.mangalens.app.ui.theme.StatusWarnLight
 fun HomeScreen(
     settings: AppSettings,
     activeModel: ModelSpec?,
+    dualFastModel: ModelSpec? = null,
+    dualRefinedModel: ModelSpec? = null,
     isServiceRunning: Boolean,
     hasOverlayPermission: Boolean,
     onRequestOverlayPermission: () -> Unit,
     onStartCapture: () -> Unit,
     onStopCapture: () -> Unit,
     onSwitchMode: (ComicMode) -> Unit,
+    onSwitchRunMode: (TranslationRunMode) -> Unit = {},
+    onToggleAutoSwitchRefined: (Boolean) -> Unit = {},
     onSwitchSeries: (String) -> Unit = {},
     onChangeStyle: (TranslationStyle) -> Unit,
     onChangeSourceLang: (Lang) -> Unit,
@@ -194,19 +200,86 @@ fun HomeScreen(
 
             Spacer(Modifier.height(10.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "${settings.activeSeriesProfile.name} · ${settings.translationStyle.shortName} · ${activeModel?.displayName ?: "未安装模型"}",
-                    style = ty.bodySmall,
-                    color = cs.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
+            SegmentedPillRow(
+                labels = TranslationRunMode.entries.map { it.shortName },
+                selectedIndex = TranslationRunMode.entries.indexOf(settings.translationRunMode),
+                onSelect = { idx ->
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onSwitchRunMode(TranslationRunMode.entries[idx])
+                },
+                height = 38.dp
+            )
+
+            Spacer(Modifier.height(9.dp))
+
+            if (settings.translationRunMode == TranslationRunMode.DUAL_PARALLEL) {
+                val dualReady = dualFastModel != null && dualRefinedModel != null
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    StatusBadge(
+                        text = if (dualFastModel != null) "粗译 ✓" else "粗译 待下载",
+                        containerColor = if (dualFastModel != null) okBg else warnBg,
+                        contentColor = if (dualFastModel != null) okColor else warnColor
+                    )
+                    Text("→", style = ty.labelSmall, color = cs.onSurfaceVariant)
+                    StatusBadge(
+                        text = if (dualRefinedModel != null) "精译 ✓" else "精译 待下载",
+                        containerColor = if (dualRefinedModel != null) okBg else warnBg,
+                        contentColor = if (dualRefinedModel != null) okColor else warnColor
+                    )
+                    Spacer(Modifier.weight(1f))
+                    if (!dualReady) {
+                        Text(
+                            "去模型页补齐",
+                            style = ty.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = cs.primary,
+                            modifier = Modifier.clickable { onGoModelHub() }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                if (dualReady) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            "精译完成自动切换（关则手动点「精 ✓」零等待切）",
+                            style = ty.labelSmall,
+                            color = cs.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Switch(
+                            checked = settings.autoSwitchToRefined,
+                            onCheckedChange = onToggleAutoSwitchRefined
+                        )
+                    }
+                } else {
+                    Text(
+                        "双轨并行需同时安装「极速粗译包 (ONNX)」与「精译大模型 (GGUF)」，才能先秒出粗译、后台同步精译。",
+                        style = ty.labelSmall,
+                        color = warnColor
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${settings.activeSeriesProfile.name} · ${settings.translationStyle.shortName} · ${activeModel?.displayName ?: "未安装模型"}",
+                        style = ty.bodySmall,
+                        color = cs.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
 
             Spacer(Modifier.height(14.dp))

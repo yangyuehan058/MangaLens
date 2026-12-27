@@ -31,6 +31,7 @@ import com.mangalens.app.core.LayoutStyle
 import com.mangalens.app.core.PipelineResult
 import com.mangalens.app.core.TranslatedBubble
 import com.mangalens.app.core.TranslationStyle
+import com.mangalens.app.core.TranslationTier
 import kotlin.math.abs
 
 /**
@@ -46,18 +47,25 @@ class FloatingOverlayManager(
     private val onSwitchFreeTextStyle: (FreeTextStyle) -> Unit = {},
     private val onRegionSelectTranslate: (RectF) -> Unit = {},
     private val onRetranslateBubble: (TranslatedBubble, (String) -> Unit) -> Unit,
+    private val onRefineBubble: (TranslatedBubble, (String) -> Unit) -> Unit = onRetranslateBubble,
     private val onPolishBubble: (TranslatedBubble, String, (String) -> Unit) -> Unit = { _, d, cb -> cb(d) },
+    private val onToggleRefineTier: () -> Unit = {},
+    private val onCancelRefine: () -> Unit = {},
     private val onAddGlossary: (String, String) -> Unit,
     private val onOpenMainApp: () -> Unit,
     private val onStopService: () -> Unit
 ) {
     enum class BallState { IDLE, TRANSLATING, DONE }
+    enum class RefinePillState { HIDDEN, REFINING, READY_DRAFT, SHOWING_REFINED }
 
     private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val handler = Handler(Looper.getMainLooper())
 
     private var ballView: FloatingOrbView? = null
     private var ballParams: WindowManager.LayoutParams? = null
+    private var refinePillView: TextView? = null
+    private var refinePillParams: WindowManager.LayoutParams? = null
+    private var refinePillState: RefinePillState = RefinePillState.HIDDEN
     private var spinAnimator: ValueAnimator? = null
     private var overlayView: BubbleOverlayView? = null
     private var statusView: TextView? = null
@@ -157,6 +165,7 @@ class FloatingOverlayManager(
                         lp.x = (startX + dx).coerceIn(0, w - size)
                         lp.y = (startY + dy).coerceIn(dp(28f), h - size - dp(40f))
                         runCatching { wm.updateViewLayout(ball, lp) }
+                        repositionRefinePill()
                     }
                     true
                 }
@@ -165,6 +174,7 @@ class FloatingOverlayManager(
                     if (moved) {
                         lp.x = if (lp.x + size / 2 < w / 2) dp(6f) else w - size - dp(6f)
                         runCatching { wm.updateViewLayout(ball, lp) }
+                        repositionRefinePill()
                         wakeAndScheduleDim()
                     } else {
                         val now = System.currentTimeMillis()
@@ -208,8 +218,145 @@ class FloatingOverlayManager(
     fun setBallVisible(visible: Boolean) {
         handler.post {
             ballView?.visibility = if (visible) View.VISIBLE else View.INVISIBLE
+            refinePillView?.visibility = if (visible && refinePillState != RefinePillState.HIDDEN) View.VISIBLE else View.GONE
         }
     }
+
+    fun setRefinePillState(state: RefinePillState, labelOverride: String? = null) {
+        handler.post {
+            refinePillState = state
+            if (state == RefinePillState.HIDDEN) {
+                refinePillView?.let { runCatching { wm.removeView(it) } }
+                refinePillView = null
+                refinePillParams = null
+                return@post
+            }
+            val pill = refinePillView ?: TextView(context).apply {
+                textSize = 12f
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                setPadding(dp(12f), dp(7f), dp(12f), dp(7f))
+                elevation = dp(7f).toFloat()
+                setOnClickListener {
+                    when (refinePillState) {
+                        RefinePillState.REFINING -> onCancelRefine()
+                        RefinePillState.READY_DRAFT, RefinePillState.SHOWING_REFINED -> onToggleRefineTier()
+                        RefinePillState.HIDDEN -> Unit
+                    }
+                }
+            }.also {
+                val lp = WindowManager.LayoutParams(
+                    WindowManager.LayoutParams.WRAP_CONTENT,
+                    WindowManager.LayoutParams.WRAP_CONTENT,
+                    overlayType,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                    PixelFormat.TRANSLUCENT
+                ).apply {
+                    gravity = Gravity.TOP or Gravity.START
+                }
+                refinePillParams = lp
+                refinePillView = it
+                runCatching { wm.addView(it, lp) }
+            }
+
+            val (txt, fg, bg, stroke) = when (state) {
+                RefinePillState.REFINING -> Quad(
+                    labelOverride ?: "精译中…",
+                    Color.rgb(218, 224, 236),
+                    Color.argb(232, 26, 30, 38),
+                    Color.argb(95, 110, 162, 255)
+                )
+                RefinePillState.READY_DRAFT -> Quad(
+                    labelOverride ?: "精 ✓",
+                    Color.rgb(232, 253, 245),
+                    Color.argb(242, 20, 74, 54),
+                    Color.argb(190, 52, 211, 153)
+                )
+                RefinePillState.SHOWING_REFINED -> Quad(
+                    labelOverride ?: "切回粗译",
+                    Color.rgb(220, 232, 252),
+                    Color.argb(236, 31, 56, 94),
+                    Color.argb(165, 110, 162, 255)
+                )
+                RefinePillState.HIDDEN -> Quad("", Color.WHITE, Color.TRANSPARENT, Color.TRANSPARENT)
+            }
+            pill.text = txt
+            pill.setTextColor(fg)
+            pill.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(18f).toFloat()
+                setColor(bg)
+                setStroke(dp(1f), stroke)
+            }
+            pill.visibility = if (ballView?.visibility == View.VISIBLE) View.VISIBLE else View.GONE
+            repositionRefinePill()
+        }
+    }
+
+    private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+
+    private fun repositionRefinePill() {
+        val pill = refinePillView ?: return
+        val pp = refinePillParams ?: return
+        val bp = ballParams ?: return
+        val (sw, _) = screenSize()
+        val ballSize = dp(48f)
+        pill.measure(
+            View.MeasureSpec.makeMeasureSpec(sw, View.MeasureSpec.AT_MOST),
+            View.MeasureSpec.makeMeasureSpec(dp(44f), View.MeasureSpec.AT_MOST)
+        )
+        val pw = pill.measuredWidth.coerceAtLeast(dp(56f))
+        val ph = pill.measuredHeight.coerceAtLeast(dp(32f))
+        val onRightHalf = bp.x + ballSize / 2 >= sw / 2
+        pp.x = if (onRightHalf) (bp.x - pw - dp(8f)).coerceAtLeast(dp(8f))
+               else (bp.x + ballSize + dp(8f)).coerceAtMost(sw - pw - dp(8f))
+        pp.y = bp.y + (ballSize - ph) / 2
+        runCatching { wm.updateViewLayout(pill, pp) }
+    }
+
+    fun mergeRefinedResults(refinedBubbles: List<TranslatedBubble>, autoSwitch: Boolean): Boolean {
+        val map = refinedBubbles.associateBy { it.id }
+        var changed = false
+        handler.post {
+            val view = overlayView ?: return@post
+            val updated = view.bubbles.map { cur ->
+                val ref = map[cur.id]?.refinedText
+                if (!ref.isNullOrBlank()) {
+                    changed = true
+                    if (autoSwitch) {
+                        cur.copy(refinedText = ref, translatedText = ref, tier = TranslationTier.REFINED)
+                    } else {
+                        cur.copy(refinedText = ref)
+                    }
+                } else cur
+            }
+            view.bubbles = updated
+        }
+        return true
+    }
+
+    fun switchAllTier(targetTier: TranslationTier) {
+        handler.post {
+            val view = overlayView ?: return@post
+            view.bubbles = view.bubbles.map { b ->
+                val targetText = when (targetTier) {
+                    TranslationTier.REFINED -> b.refinedText ?: b.translatedText
+                    TranslationTier.DRAFT -> b.draftText
+                }
+                val resolvedTier = if (targetTier == TranslationTier.REFINED && !b.refinedText.isNullOrBlank()) {
+                    TranslationTier.REFINED
+                } else TranslationTier.DRAFT
+                b.copy(translatedText = targetText, tier = resolvedTier)
+            }
+            view.visibility = View.VISIBLE
+            isOverlayVisible = true
+        }
+    }
+
+    fun hasRefinedAvailable(): Boolean = overlayView?.bubbles?.any { !it.refinedText.isNullOrBlank() } == true
+
+    fun currentTier(): TranslationTier =
+        if (overlayView?.bubbles?.any { it.tier == TranslationTier.REFINED } == true) TranslationTier.REFINED
+        else TranslationTier.DRAFT
 
     fun setBallState(state: BallState) {
         handler.post {
@@ -392,6 +539,7 @@ class FloatingOverlayManager(
             isOverlayVisible = false
             overlayView?.let { runCatching { wm.removeView(it) } }
             overlayView = null
+            setRefinePillState(RefinePillState.HIDDEN)
             dismissInspector()
         }
     }
@@ -524,7 +672,8 @@ class FloatingOverlayManager(
             }
         }
         val title = TextView(context).apply {
-            text = "气泡 #${bubble.id} · OCR ${(bubble.ocrConfidence * 100).toInt()}%"
+            val tierTag = if (bubble.tier == TranslationTier.REFINED) "精译" else "粗译"
+            text = "气泡 #${bubble.id} · $tierTag · OCR ${(bubble.ocrConfidence * 100).toInt()}%"
             setTextColor(Color.rgb(155, 182, 222))
             textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
@@ -562,13 +711,30 @@ class FloatingOverlayManager(
             }
         }
         val polishBtn = Button(context).apply {
-            text = "润色"
+            val isDraft = bubble.tier == TranslationTier.DRAFT
+            text = if (isDraft) "精译" else "润色"
             setOnClickListener {
-                val draft = editTarget.text.toString().trim().ifEmpty { bubble.translatedText }
-                onPolishBubble(bubble, draft) { polished ->
-                    editTarget.setText(polished)
-                    val cur = overlayView?.bubbles ?: return@onPolishBubble
-                    overlayView?.bubbles = cur.map { if (it.id == bubble.id) it.copy(translatedText = polished) else it }
+                if (isDraft) {
+                    onRefineBubble(bubble) { refined ->
+                        editTarget.setText(refined)
+                        val cur = overlayView?.bubbles ?: return@onRefineBubble
+                        overlayView?.bubbles = cur.map {
+                            if (it.id == bubble.id) {
+                                it.copy(translatedText = refined, refinedText = refined, tier = TranslationTier.REFINED)
+                            } else it
+                        }
+                    }
+                } else {
+                    val draft = editTarget.text.toString().trim().ifEmpty { bubble.translatedText }
+                    onPolishBubble(bubble, draft) { polished ->
+                        editTarget.setText(polished)
+                        val cur = overlayView?.bubbles ?: return@onPolishBubble
+                        overlayView?.bubbles = cur.map {
+                            if (it.id == bubble.id) {
+                                it.copy(translatedText = polished, refinedText = polished, tier = TranslationTier.REFINED)
+                            } else it
+                        }
+                    }
                 }
             }
         }
@@ -712,6 +878,7 @@ class FloatingOverlayManager(
         dismissInspector()
         dismissRegionSelector()
         clearTranslationOverlay()
+        setRefinePillState(RefinePillState.HIDDEN)
         showStatus(null)
         ballView?.let { runCatching { wm.removeView(it) } }
         ballView = null

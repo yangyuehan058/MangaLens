@@ -62,6 +62,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.mangalens.app.core.AppSettings
 import com.mangalens.app.core.ComicMode
 import com.mangalens.app.core.PipelineResult
+import com.mangalens.app.core.TranslationTier
 import com.mangalens.app.engine.MangaPipeline
 import com.mangalens.app.service.BubbleOverlayView
 import com.mangalens.app.ui.components.SegmentedPillRow
@@ -84,9 +85,16 @@ fun DebugTestScreen(
 
     var sampleBitmap by remember { mutableStateOf(generateSampleComic(settings.comicMode)) }
     var result by remember { mutableStateOf<PipelineResult?>(null) }
+    var refinedResult by remember { mutableStateOf<PipelineResult?>(null) }
+    var viewTier by remember { mutableStateOf(TranslationTier.DRAFT) }
+    var isRefining by remember { mutableStateOf(false) }
     var isRunning by remember { mutableStateOf(false) }
     var statusText by remember { mutableStateOf("当前风格：${settings.translationStyle.displayName} · 选样张或相册图片验证") }
     var showOverlay by remember { mutableStateOf(true) }
+
+    val activeDisplayResult = if (viewTier == TranslationTier.REFINED && refinedResult != null) {
+        refinedResult
+    } else result
 
     val imagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -99,6 +107,9 @@ fun DebugTestScreen(
                 if (bmp != null) {
                     sampleBitmap = bmp
                     result = null
+                    refinedResult = null
+                    viewTier = TranslationTier.DRAFT
+                    isRefining = false
                     statusText = "已载入图片 (${bmp.width}×${bmp.height})"
                 }
             }
@@ -122,6 +133,9 @@ fun DebugTestScreen(
                 onSwitchMode(mode)
                 sampleBitmap = generateSampleComic(mode)
                 result = null
+                refinedResult = null
+                viewTier = TranslationTier.DRAFT
+                isRefining = false
             }
         )
 
@@ -139,7 +153,7 @@ fun DebugTestScreen(
                 contentScale = ContentScale.FillBounds,
                 modifier = Modifier.fillMaxSize()
             )
-            if (showOverlay && result != null && result!!.bubbles.isNotEmpty()) {
+            if (showOverlay && activeDisplayResult != null && activeDisplayResult.bubbles.isNotEmpty()) {
                 AndroidView(
                     factory = { ctx -> BubbleOverlayView(ctx) },
                     update = { view ->
@@ -148,12 +162,12 @@ fun DebugTestScreen(
                         view.layoutStyle = settings.layoutStyle
                         view.freeTextStyle = settings.freeTextStyle
                         view.showBorderHint = settings.showOriginalBorderHint
-                        view.bubbles = result!!.bubbles
+                        view.bubbles = activeDisplayResult.bubbles
                     },
                     modifier = Modifier.fillMaxSize()
                 )
             }
-            if (result != null && result!!.bubbles.isNotEmpty()) {
+            if (activeDisplayResult != null && activeDisplayResult.bubbles.isNotEmpty()) {
                 Surface(
                     onClick = { showOverlay = !showOverlay },
                     shape = CircleShape,
@@ -183,17 +197,41 @@ fun DebugTestScreen(
             }
         }
 
+        if (isRefining || refinedResult != null) {
+            SegmentedPillRow(
+                labels = listOf(
+                    "极速粗译",
+                    if (isRefining) "后台精译中…" else "精译 (零等待切)"
+                ),
+                selectedIndex = if (viewTier == TranslationTier.REFINED) 1 else 0,
+                onSelect = { idx ->
+                    if (idx == 0) {
+                        viewTier = TranslationTier.DRAFT
+                    } else if (refinedResult != null) {
+                        viewTier = TranslationTier.REFINED
+                    }
+                },
+                height = 38.dp
+            )
+        }
+
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
             Button(
                 onClick = {
                     if (isRunning) return@Button
                     scope.launch {
+                        pipeline.cancelActiveSession()
                         isRunning = true
+                        isRefining = false
+                        refinedResult = null
+                        viewTier = TranslationTier.DRAFT
                         statusText = "正在启动本地流水线…"
+                        val sessionId = pipeline.nextSessionId()
                         val r = pipeline.translatePage(
                             bitmap = sampleBitmap,
                             settings = settings,
                             useCache = false,
+                            sessionId = sessionId,
                             onProgress = { msg -> statusText = msg },
                             onPartialResult = { partial ->
                                 result = partial
@@ -205,6 +243,32 @@ fun DebugTestScreen(
                         isRunning = false
                         val t = r.timing
                         statusText = r.warning ?: "完成 · ${t.modelName}"
+
+                        // Dual-track concurrent Phase 2 inside DebugTestScreen!
+                        val prepared = r.preparedForRefine
+                        if (prepared != null) {
+                            isRefining = true
+                            val ref = pipeline.refinePreparedPage(
+                                prepared = prepared,
+                                settings = settings,
+                                onProgress = { msg -> statusText = "粗译已出 · $msg" }
+                            )
+                            isRefining = false
+                            if (ref != null) {
+                                val swapped = ref.copy(
+                                    bubbles = ref.bubbles.map { b ->
+                                        val txt = b.refinedText ?: b.translatedText
+                                        b.copy(
+                                            translatedText = txt,
+                                            tier = if (!b.refinedText.isNullOrBlank()) TranslationTier.REFINED else TranslationTier.DRAFT
+                                        )
+                                    }
+                                )
+                                refinedResult = swapped
+                                if (settings.autoSwitchToRefined) viewTier = TranslationTier.REFINED
+                                statusText = "精译已就绪 · 点击上方「精译」零等待切换 · ${ref.timing.modelName}"
+                            }
+                        }
                     }
                 },
                 modifier = Modifier
@@ -240,7 +304,7 @@ fun DebugTestScreen(
 
         // Compact timing dashboard card
         SectionCard(contentPadding = 14.dp) {
-            val timing = result?.timing
+            val timing = activeDisplayResult?.timing
             if (timing != null && timing.totalMs > 0) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -289,9 +353,9 @@ fun DebugTestScreen(
             Text(statusText, style = ty.bodySmall, color = cs.onSurfaceVariant)
         }
 
-        if (result != null && result!!.bubbles.isNotEmpty()) {
+        if (activeDisplayResult != null && activeDisplayResult.bubbles.isNotEmpty()) {
             SectionCard {
-                result!!.bubbles.forEachIndexed { idx, b ->
+                activeDisplayResult.bubbles.forEachIndexed { idx, b ->
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -302,7 +366,11 @@ fun DebugTestScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            StatusBadge("#${b.id}", cs.primaryContainer, cs.onPrimaryContainer)
+                            StatusBadge(
+                                text = if (b.tier == TranslationTier.REFINED) "#${b.id} 精译" else "#${b.id} 粗译",
+                                containerColor = cs.primaryContainer,
+                                contentColor = cs.onPrimaryContainer
+                            )
                             Text(
                                 "OCR ${(b.ocrConfidence * 100).toInt()}% · ${if (b.isFreeText) "自由文字" else "气泡"}",
                                 style = ty.labelSmall,
@@ -312,7 +380,7 @@ fun DebugTestScreen(
                         Text(b.sourceText, style = ty.bodySmall, color = cs.onSurfaceVariant)
                         Text(b.translatedText, style = ty.bodyMedium.copy(fontWeight = FontWeight.Medium))
                     }
-                    if (idx < result!!.bubbles.lastIndex) {
+                    if (idx < activeDisplayResult.bubbles.lastIndex) {
                         HorizontalDivider(Modifier.padding(horizontal = 15.dp), 0.5.dp, cs.outlineVariant)
                     }
                 }

@@ -142,6 +142,15 @@ class BubbleOverlayView(
             } else {
                 drawHorizontalFitted(canvas, bubble.translatedText, inner, fgColor, outlineColor)
             }
+
+            // Subtle cobalt/emerald micro-dot marking bubbles upgraded to LLM refined tier
+            if (bubble.tier == com.mangalens.app.core.TranslationTier.REFINED && !useOutlineOnly) {
+                val dotR = (min(drawRect.width(), drawRect.height()) * 0.042f).coerceIn(4f, 6.5f)
+                val dotCx = drawRect.right - padX * 0.72f - dotR
+                val dotCy = drawRect.top + padY * 0.72f + dotR
+                maskPaint.color = if (isDarkBg) Color.argb(225, 110, 162, 255) else Color.argb(220, 43, 76, 126)
+                canvas.drawCircle(dotCx, dotCy, dotR, maskPaint)
+            }
         }
     }
 

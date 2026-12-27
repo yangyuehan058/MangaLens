@@ -26,6 +26,10 @@ data class AppSettings(
     val showOriginalBorderHint: Boolean = false,
     val idleUnloadMinutes: Int = 10,
     val activeLlmModelId: String = "tx-hymt3-1.8b-q4km",
+    val translationRunMode: TranslationRunMode = TranslationRunMode.SINGLE,
+    val dualFastModelId: String = "nmt-opus-fast-int8",
+    val dualRefinedModelId: String = "tx-hymt3-1.8b-q4km",
+    val autoSwitchToRefined: Boolean = false,
     val downloadRoute: DownloadRoute = DownloadRoute.AUTO,
     val llmThreads: Int = 4,
     val onboardingCompleted: Boolean = false,
@@ -107,6 +111,10 @@ class SettingsStore(context: Context) {
             ?.let { runCatching { DownloadRoute.valueOf(it) }.getOrNull() }
             ?: DownloadRoute.AUTO
 
+        val runMode = prefs.getString("translation_run_mode", TranslationRunMode.SINGLE.name)
+            ?.let { runCatching { TranslationRunMode.valueOf(it) }.getOrNull() }
+            ?: TranslationRunMode.SINGLE
+
         val cores = Runtime.getRuntime().availableProcessors()
         val defaultThreads = if (cores >= 6) 4 else 2
 
@@ -129,6 +137,10 @@ class SettingsStore(context: Context) {
             showOriginalBorderHint = prefs.getBoolean("show_border_hint", false),
             idleUnloadMinutes = prefs.getInt("idle_unload_min", 10),
             activeLlmModelId = prefs.getString("active_llm_id", "tx-hymt3-1.8b-q4km") ?: "tx-hymt3-1.8b-q4km",
+            translationRunMode = runMode,
+            dualFastModelId = prefs.getString("dual_fast_model_id", "nmt-opus-fast-int8") ?: "nmt-opus-fast-int8",
+            dualRefinedModelId = prefs.getString("dual_refined_model_id", "tx-hymt3-1.8b-q4km") ?: "tx-hymt3-1.8b-q4km",
+            autoSwitchToRefined = prefs.getBoolean("auto_switch_to_refined", false),
             downloadRoute = downloadRoute,
             llmThreads = prefs.getInt("llm_threads", defaultThreads),
             onboardingCompleted = prefs.getBoolean("onboarding_completed", false),
@@ -176,6 +188,10 @@ class SettingsStore(context: Context) {
             .putBoolean("show_border_hint", next.showOriginalBorderHint)
             .putInt("idle_unload_min", next.idleUnloadMinutes)
             .putString("active_llm_id", next.activeLlmModelId)
+            .putString("translation_run_mode", next.translationRunMode.name)
+            .putString("dual_fast_model_id", next.dualFastModelId)
+            .putString("dual_refined_model_id", next.dualRefinedModelId)
+            .putBoolean("auto_switch_to_refined", next.autoSwitchToRefined)
             .putString("download_route", next.downloadRoute.name)
             .putInt("llm_threads", next.llmThreads)
             .putBoolean("onboarding_completed", next.onboardingCompleted)

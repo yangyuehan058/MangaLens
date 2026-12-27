@@ -94,6 +94,12 @@ class MainActivity : ComponentActivity() {
             val activeModel = remember(settings.activeLlmModelId, installedIds, catalog) {
                 app.modelRegistry.getActiveLlmSpec(settings.activeLlmModelId)
             }
+            val dualFastModel = remember(settings.dualFastModelId, installedIds, catalog) {
+                app.modelRegistry.getInstalledFastSpec(settings.dualFastModelId)
+            }
+            val dualRefinedModel = remember(settings.dualRefinedModelId, installedIds, catalog) {
+                app.modelRegistry.getInstalledRefinedSpec(settings.dualRefinedModelId)
+            }
 
             MangaLensTheme(themeMode = settings.themeMode) {
                 val cs = MaterialTheme.colorScheme
@@ -166,6 +172,8 @@ class MainActivity : ComponentActivity() {
                                         0 -> HomeScreen(
                                             settings = settings,
                                             activeModel = activeModel,
+                                            dualFastModel = dualFastModel,
+                                            dualRefinedModel = dualRefinedModel,
                                             isServiceRunning = isRunning,
                                             hasOverlayPermission = Settings.canDrawOverlays(this@MainActivity).also { hasOverlay = it },
                                             onRequestOverlayPermission = {
@@ -179,6 +187,12 @@ class MainActivity : ComponentActivity() {
                                             },
                                             onStopCapture = { ScreenCaptureService.stop(this@MainActivity) },
                                             onSwitchMode = { app.settingsStore.switchComicMode(it) },
+                                            onSwitchRunMode = { rm ->
+                                                app.settingsStore.update { it.copy(translationRunMode = rm) }
+                                            },
+                                            onToggleAutoSwitchRefined = { v ->
+                                                app.settingsStore.update { it.copy(autoSwitchToRefined = v) }
+                                            },
                                             onSwitchSeries = { id ->
                                                 app.settingsStore.switchSeriesProfile(id)
                                                 Toast.makeText(this@MainActivity, "已切换作品预设", Toast.LENGTH_SHORT).show()
@@ -194,6 +208,9 @@ class MainActivity : ComponentActivity() {
                                             catalog = catalog,
                                             installedIds = installedIds,
                                             activeLlmId = settings.activeLlmModelId,
+                                            translationRunMode = settings.translationRunMode,
+                                            dualFastModelId = settings.dualFastModelId,
+                                            dualRefinedModelId = settings.dualRefinedModelId,
                                             downloadRoute = settings.downloadRoute,
                                             routeLatencies = routeLatencies,
                                             isProbingRoutes = isProbingRoutes,
@@ -209,6 +226,18 @@ class MainActivity : ComponentActivity() {
                                             onActivate = { spec ->
                                                 app.settingsStore.update { it.copy(activeLlmModelId = spec.id) }
                                                 Toast.makeText(this@MainActivity, "已切换为 ${spec.displayName}", Toast.LENGTH_SHORT).show()
+                                            },
+                                            onSetDualSlot = { spec ->
+                                                if (spec.engine == "onnx_nmt") {
+                                                    app.settingsStore.update { it.copy(dualFastModelId = spec.id) }
+                                                    Toast.makeText(this@MainActivity, "粗译轨已设为 ${spec.displayName}", Toast.LENGTH_SHORT).show()
+                                                } else {
+                                                    app.settingsStore.update { it.copy(dualRefinedModelId = spec.id) }
+                                                    Toast.makeText(this@MainActivity, "精译轨已设为 ${spec.displayName}", Toast.LENGTH_SHORT).show()
+                                                }
+                                            },
+                                            onToggleRunMode = { rm ->
+                                                app.settingsStore.update { it.copy(translationRunMode = rm) }
                                             },
                                             onUninstall = { spec ->
                                                 app.modelRegistry.uninstall(spec)
