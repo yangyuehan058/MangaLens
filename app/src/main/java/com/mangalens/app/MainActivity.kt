@@ -358,6 +358,8 @@ class MainActivity : ComponentActivity() {
                                             onImportLocalGguf = { uri ->
                                                 val name = queryFileName(uri) ?: "imported_model.gguf"
                                                 val adapter = when {
+                                                    name.contains("galtransl", ignoreCase = true) -> "galtransl_v3"
+                                                    name.contains("manga-zh", ignoreCase = true) || name.contains("fumeto", ignoreCase = true) -> "fumeto_ja_zh_v1"
                                                     name.contains("qwen", ignoreCase = true) -> "qwen3_v1"
                                                     name.contains("sakura", ignoreCase = true) -> "sakura_v1"
                                                     name.contains("gemma", ignoreCase = true) -> "gemma_translate_v1"

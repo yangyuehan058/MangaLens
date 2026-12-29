@@ -226,6 +226,12 @@ object PromptAdapters {
                 bodyText, isSingle, style, customStyleNote,
                 glossary, previousContext, registerTags, useStyleAnchor, effectiveSourceLang, promptTier
             )
+            "galtransl_v3" -> buildGalTranslPrompt(
+                bodyText, glossary, previousContext, promptTier
+            )
+            "fumeto_ja_zh_v1" -> buildFumetoJaZhPrompt(
+                bodyText, glossary, promptTier
+            )
             "gemma_translate_v1" -> buildGemmaTranslatePrompt(
                 bodyText, isSingle, sourceLang, targetLang, style, customStyleNote,
                 glossary, previousContext, isZhTarget, registerTags, useStyleAnchor, effectiveSourceLang, promptTier
@@ -251,6 +257,12 @@ object PromptAdapters {
         effectiveSourceLang: Lang = sourceLang,
         promptTier: PromptTier = PromptTier.STANDARD
     ): PromptPayload {
+        if (adapterId == "galtransl_v3") {
+            return buildGalTranslPrompt(text, glossary, previousContext, promptTier)
+        }
+        if (adapterId == "fumeto_ja_zh_v1") {
+            return buildFumetoJaZhPrompt(text, glossary, promptTier)
+        }
         val isZhTarget = targetLang == Lang.ZH_HANS || targetLang == Lang.ZH_HANT
         val layers = composeLayeredInstructions(effectiveSourceLang, style, registerTags, customStyleNote, useStyleAnchor, isZhTarget, promptTier)
         val user = if (isZhTarget) {
@@ -484,6 +496,52 @@ object PromptAdapters {
         return wrapByAdapter("gemma_translate_v1", user)
     }
 
+    /**
+     * Exact official prompt format for Sakura-GalTransl-7B-v3.7 & GalTransl-v4-4B-2601.
+     */
+    private fun buildGalTranslPrompt(
+        bodyText: String,
+        glossary: List<GlossaryEntry>,
+        previousContext: List<ContextPair>,
+        promptTier: PromptTier
+    ): PromptPayload {
+        val user = buildString {
+            if (previousContext.isNotEmpty()) {
+                append("历史翻译：")
+                appendLine(previousContext.takeLast(promptTier.maxContextPairs).joinToString("\n") { it.target })
+                appendLine()
+            }
+            appendLine("参考以下术语表（可为空，格式为src->dst #备注）：")
+            glossary.take(promptTier.maxGlossaryHits).forEach { appendLine("${it.source}->${it.target}") }
+            appendLine()
+            appendLine("根据以上术语表的对应关系和备注，结合历史剧情和上下文，将下面的文本从日文翻译成简体中文：")
+            append(bodyText)
+        }
+        return wrapByAdapter("galtransl_v3", user)
+    }
+
+    /**
+     * Exact trained prompt format for fumetodev/Hy-MT2-1.8B-JP-Manga-Finetune-chinese-zh-Hans-v1-GGUF:
+     * Chinese glossary block + English instruction line (do NOT translate instruction to Chinese).
+     */
+    private fun buildFumetoJaZhPrompt(
+        bodyText: String,
+        glossary: List<GlossaryEntry>,
+        promptTier: PromptTier
+    ): PromptPayload {
+        val user = buildString {
+            if (glossary.isNotEmpty()) {
+                appendLine("Reference the following manga translations:")
+                glossary.take(promptTier.maxGlossaryHits).forEach { appendLine("${it.source}对应“${it.target}”") }
+                appendLine()
+            }
+            appendLine("Translate the following text from Japanese into Simplified Chinese as natural, concise manga dialogue. Preserve specific nouns, exact meaning, speaker intent, tone, punctuation, and sound effects. Output only the translated result without any explanation:")
+            appendLine()
+            append(bodyText)
+        }
+        return wrapByAdapter("fumeto_ja_zh_v1", user)
+    }
+
     private fun buildSakuraPrompt(
         bodyText: String,
         isSingle: Boolean,
@@ -557,6 +615,39 @@ object PromptAdapters {
                     "<|im_start|>system\n你是一个轻小说翻译模型，可以流畅通顺地以日本轻小说的风格将日文翻译成简体中文，并联系上下文正确使用人称代词，不擅自添加原文中没有的代词。<|im_end|>\n<|im_start|>user\n$userPrompt<|im_end|>\n<|im_start|>assistant\n" to false
                 },
                 stopWords = arrayOf("<|im_end|>", "<|endoftext|>")
+            )
+            "galtransl_v3" -> PromptPayload(
+                systemPrompt = "",
+                userPrompt = userPrompt,
+                // Official Sakura-GalTransl-7B-v3.7 / GalTransl-v4-4B-2601 system prompt
+                rawBuilder = { _ ->
+                    "<|im_start|>system\n你是一个视觉小说翻译模型，可以通顺地使用给定的术语表以指定的风格将日文翻译成简体中文，并联系上下文正确使用人称代词，注意不要混淆使役态和被动态的主语和宾语，不要擅自添加原文中没有的特殊符号，也不要擅自增加或减少换行。<|im_end|>\n<|im_start|>user\n$userPrompt<|im_end|>\n<|im_start|>assistant\n" to false
+                },
+                stopWords = arrayOf("<|im_end|>", "<|endoftext|>")
+            )
+            "fumeto_ja_zh_v1" -> PromptPayload(
+                systemPrompt = "",
+                userPrompt = userPrompt,
+                // Base model is tencent/Hy-MT2-1.8B (hunyuan-dense)
+                rawBuilder = { tmpl ->
+                    when {
+                        tmpl.contains("<｜hy_User｜>") ->
+                            "<｜hy_begin▁of▁sentence｜><｜hy_User｜>$userPrompt<｜hy_Assistant｜>" to false
+                        tmpl.contains("<|im_start|>") ->
+                            "<|im_start|>user\n$userPrompt<|im_end|>\n<|im_start|>assistant\n" to false
+                        else ->
+                            "<｜hy_begin▁of▁sentence｜><｜hy_User｜>$userPrompt<｜hy_Assistant｜>" to false
+                    }
+                },
+                stopWords = arrayOf(
+                    "<｜hy_place▁holder▁no▁2｜>",
+                    "<｜hy_place▁holder▁no▁8｜>",
+                    "<｜hy_User｜>",
+                    "<|im_end|>",
+                    "<|eos|>",
+                    "<|endoftext|>",
+                    "<｜end▁of▁sentence｜>"
+                )
             )
             "gemma_translate_v1" -> PromptPayload(
                 systemPrompt = "",

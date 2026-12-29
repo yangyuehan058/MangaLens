@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 5,
+  "schemaVersion": 6,
   "updatedAt": "2026-12-29",
   "models": [
     {
@@ -323,6 +323,120 @@
               "name": "HuggingFace (官方全球)",
               "region": "global",
               "url": "https://huggingface.co/tencent/Hy-MT3-7B-GGUF/resolve/main/Hy-MT3-7B-Q4_K_M.gguf"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tx-fumeto-hymt2-1.8b-ja-zh",
+      "category": "translation_llm",
+      "displayName": "Hy-MT2 1.8B 日漫中译 (社区微调)",
+      "badge": "日漫尝鲜",
+      "description": "基于混元 Hy-MT2-1.8B 针对日→简中漫画对白二次微调（修正中日同形异义词、日文汉字转简、减少假名残留）。逐句直出更贴训练格式，仅日→简中，Apache-2.0（待中文母语者更多实测）。",
+      "engine": "llama_cpp",
+      "format": "gguf",
+      "quantization": "Q4_K_M",
+      "fileName": "manga-zh-Hans-v1-Q4_K_M.gguf",
+      "sizeBytes": 1133080416,
+      "minRamMB": 4096,
+      "recommendedRamMB": 6144,
+      "supportedSourceLangs": ["ja"],
+      "supportedTargetLangs": ["zh-Hans"],
+      "capabilities": ["glossary"],
+      "promptAdapterId": "fumeto_ja_zh_v1",
+      "license": "Apache-2.0",
+      "downloadFiles": [
+        {
+          "fileName": "manga-zh-Hans-v1-Q4_K_M.gguf",
+          "sizeBytes": 1133080416,
+          "sha256": "7ffb275d839a8463f4a4ab4cc1fe22107d9d83ec85464f11ed8ef648f71ef21f",
+          "sources": [
+            {
+              "name": "HF-Mirror (国内镜像)",
+              "region": "cn_mirror",
+              "url": "https://hf-mirror.com/fumetodev/Hy-MT2-1.8B-JP-Manga-Finetune-chinese-zh-Hans-v1-GGUF/resolve/main/manga-zh-Hans-v1-Q4_K_M.gguf"
+            },
+            {
+              "name": "HuggingFace (官方全球)",
+              "region": "global",
+              "url": "https://huggingface.co/fumetodev/Hy-MT2-1.8B-JP-Manga-Finetune-chinese-zh-Hans-v1-GGUF/resolve/main/manga-zh-Hans-v1-Q4_K_M.gguf"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tx-galtransl-v4-4b-q5ks",
+      "category": "translation_llm",
+      "displayName": "GalTransl v4 4B (日→中专精)",
+      "badge": "日漫 4B 推荐",
+      "description": "基于 Sakura-4B-Qwen3-Base-v2 二次训练（2601 修复版），专为视觉小说/轻小说/漫画即时日译简中优化。仅日→中，协议 CC BY-NC-SA 4.0（禁商用）。",
+      "engine": "llama_cpp",
+      "format": "gguf",
+      "quantization": "Q5_K_S",
+      "fileName": "Galtransl-v4-4B-2601-Q5_K_S.gguf",
+      "sizeBytes": 2823707232,
+      "minRamMB": 6144,
+      "recommendedRamMB": 8192,
+      "supportedSourceLangs": ["ja"],
+      "supportedTargetLangs": ["zh-Hans", "zh-Hant"],
+      "capabilities": ["batch_numbering", "glossary", "context_window"],
+      "promptAdapterId": "galtransl_v3",
+      "license": "CC BY-NC-SA 4.0",
+      "downloadFiles": [
+        {
+          "fileName": "Galtransl-v4-4B-2601-Q5_K_S.gguf",
+          "sizeBytes": 2823707232,
+          "sha256": "2458cd336abc86d91f37df1a4375d59b96d32012fe6382c8265e640e84cea204",
+          "sources": [
+            {
+              "name": "HF-Mirror (国内镜像)",
+              "region": "cn_mirror",
+              "url": "https://hf-mirror.com/SakuraLLM/GalTransl-v4-4B-2601/resolve/main/Galtransl-v4-4B-2601-Q5_K_S.gguf"
+            },
+            {
+              "name": "HuggingFace (官方全球)",
+              "region": "global",
+              "url": "https://huggingface.co/SakuraLLM/GalTransl-v4-4B-2601/resolve/main/Galtransl-v4-4B-2601-Q5_K_S.gguf"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tx-sakura-galtransl-7b-v37-iq4xs",
+      "category": "translation_llm",
+      "displayName": "Sakura-GalTransl 7B v3.7 (日→中旗舰)",
+      "badge": "日漫 7B 旗舰",
+      "description": "SakuraLLM 社区下载量最高版本，专精日译简中对白、人称与术语表。仅日→中，建议 12GB+ 旗舰机使用，协议 CC BY-NC-SA 4.0（禁商用）。",
+      "engine": "llama_cpp",
+      "format": "gguf",
+      "quantization": "IQ4_XS",
+      "fileName": "Sakura-Galtransl-7B-v3.7-IQ4_XS.gguf",
+      "sizeBytes": 4250296192,
+      "minRamMB": 8192,
+      "recommendedRamMB": 12288,
+      "supportedSourceLangs": ["ja"],
+      "supportedTargetLangs": ["zh-Hans", "zh-Hant"],
+      "capabilities": ["batch_numbering", "glossary", "context_window"],
+      "promptAdapterId": "galtransl_v3",
+      "license": "CC BY-NC-SA 4.0",
+      "downloadFiles": [
+        {
+          "fileName": "Sakura-Galtransl-7B-v3.7-IQ4_XS.gguf",
+          "sizeBytes": 4250296192,
+          "sha256": "8f515bf4769f279a7fcf43e57446455a9d4de7f65b1bc9eddee76717e1ff7919",
+          "sources": [
+            {
+              "name": "HF-Mirror (国内镜像)",
+              "region": "cn_mirror",
+              "url": "https://hf-mirror.com/SakuraLLM/Sakura-GalTransl-7B-v3.7/resolve/main/Sakura-Galtransl-7B-v3.7-IQ4_XS.gguf"
+            },
+            {
+              "name": "HuggingFace (官方全球)",
+              "region": "global",
+              "url": "https://huggingface.co/SakuraLLM/Sakura-GalTransl-7B-v3.7/resolve/main/Sakura-Galtransl-7B-v3.7-IQ4_XS.gguf"
             }
           ]
         }

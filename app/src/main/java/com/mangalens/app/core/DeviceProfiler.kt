@@ -47,7 +47,7 @@ object DeviceProfiler {
         val isFlagshipRam = profile.totalRamMB >= 11500L
         return when {
             model.id == "tx-hymt3-1.8b-q4km" && profile.totalRamMB >= model.recommendedRamMB -> FitLevel.RECOMMENDED
-            isFlagshipRam && (model.id == "tx-translategemma-4b-q4km" || model.id == "tx-qwen3-4b-q4km") -> FitLevel.RECOMMENDED
+            isFlagshipRam && (model.id == "tx-translategemma-4b-q4km" || model.id == "tx-qwen3-4b-q4km" || model.id == "tx-galtransl-v4-4b-q5ks") -> FitLevel.RECOMMENDED
             profile.totalRamMB >= model.recommendedRamMB -> FitLevel.SMOOTH
             profile.totalRamMB >= model.minRamMB - 512 -> FitLevel.TIGHT
             else -> FitLevel.NOT_RECOMMENDED

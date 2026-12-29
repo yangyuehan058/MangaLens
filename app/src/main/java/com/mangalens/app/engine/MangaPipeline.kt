@@ -187,12 +187,23 @@ class MangaPipeline(
 
     private fun effectiveTempForModel(settings: AppSettings, adapterId: String): Float {
         val base = effectiveTemp(settings)
-        // Sakura-1.5B is officially tuned for low temperature (~0.1) to prevent hallucination
-        return if (adapterId == "sakura_v1") base.coerceAtMost(0.15f) else base
+        return when (adapterId) {
+            "sakura_v1", "fumeto_ja_zh_v1" -> base.coerceAtMost(0.15f) // officially tuned low temp
+            "galtransl_v3" -> if (base <= 0.01f) 0f else base.coerceAtMost(0.32f) // official ~0.3
+            else -> base
+        }
     }
 
-    private fun computeDynamicCtx(totalRamMB: Long, modelSizeBytes: Long): Pair<Int, Int> = when {
+    private fun isJaOnlyAdapter(adapterId: String): Boolean =
+        adapterId == "sakura_v1" || adapterId == "galtransl_v3" || adapterId == "fumeto_ja_zh_v1"
+
+    private fun computeDynamicCtx(
+        totalRamMB: Long,
+        modelSizeBytes: Long,
+        adapterId: String = ""
+    ): Pair<Int, Int> = when {
         modelSizeBytes >= 4_000_000_000L -> 1024 to 4 // 7B tier: lean KV cache
+        adapterId == "galtransl_v3" && totalRamMB >= 9500L -> 2048 to 6 // official GalTransl recommendation
         modelSizeBytes >= 2_000_000_000L -> (if (totalRamMB >= 7500L) 1280 else 1024) to 4 // 4B tier
         else -> (if (totalRamMB >= 5500L) 1536 else 1024) to (if (totalRamMB >= 5500L) 6 else 4)
     }
@@ -361,7 +372,11 @@ class MangaPipeline(
         var usedContextCount = 0
         var usedGlossaryCount = 0
         val deviceProfile = DeviceProfiler.inspect(context)
-        val (dynamicCtx, ctxLimitForModel) = computeDynamicCtx(deviceProfile.totalRamMB, activeSpec?.sizeBytes ?: 0L)
+        val (dynamicCtx, ctxLimitForModel) = computeDynamicCtx(
+            deviceProfile.totalRamMB,
+            activeSpec?.sizeBytes ?: 0L,
+            activeSpec?.promptAdapterId.orEmpty()
+        )
         val threadsBatch = deviceProfile.cpuCores.coerceIn(4, 8)
 
         fun recordGenStats() {
@@ -453,13 +468,12 @@ class MangaPipeline(
                 warning = "极速包当前支持 日/韩/英→简繁中 与 日/韩→英；其他语种请切回 Hy-MT3 / Qwen3"
             }
         } else {
-            if (activeSpec.promptAdapterId == "sakura_v1" &&
+            if (isJaOnlyAdapter(activeSpec.promptAdapterId) &&
                 detectedScriptHint != Lang.JA && detectedScriptHint != Lang.AUTO
             ) {
-                warning = "Sakura 仅专精日→中；当前识别为${detectedScriptHint.chineseName}，建议切回 Hy-MT3 / TranslateGemma / Qwen3"
+                warning = "${activeSpec.displayName} 仅专精日→中；当前识别为${detectedScriptHint.chineseName}，建议切回 Hy-MT3 / TranslateGemma / Qwen3"
             }
             onProgress?.invoke("3/3 加载 ${activeSpec.displayName}…")
-            val ctxLimit = ctxLimitForModel
             val loaded = LlamaBridge.ensureLoaded(
                 modelFile = modelFile!!,
                 nCtx = dynamicCtx,
@@ -475,7 +489,11 @@ class MangaPipeline(
                 llmUnits.forEach { groupTranslations[it.bubble.id] = it.text }
             } else {
                 val totalChars = llmUnits.sumOf { it.text.length }
-                val chunkMax = if (activeSpec.sizeBytes >= 4_000_000_000L) 3 else 4
+                val chunkMax = when {
+                    activeSpec.promptAdapterId == "fumeto_ja_zh_v1" -> 1 // trained 1 line at a time
+                    activeSpec.sizeBytes >= 4_000_000_000L -> 3
+                    else -> 4
+                }
                 val chunks = if (llmUnits.size > chunkMax || totalChars >= 120) {
                     llmUnits.chunked(chunkMax)
                 } else {
@@ -760,7 +778,11 @@ class MangaPipeline(
         val mergedCount = mergedGroups.count { it.isMerged }
 
         val deviceProfile = DeviceProfiler.inspect(context)
-        val (dynamicCtx, ctxLimit) = computeDynamicCtx(deviceProfile.totalRamMB, refinedSpec.sizeBytes)
+        val (dynamicCtx, ctxLimit) = computeDynamicCtx(
+            deviceProfile.totalRamMB,
+            refinedSpec.sizeBytes,
+            refinedSpec.promptAdapterId
+        )
         val threadsBatch = deviceProfile.cpuCores.coerceIn(4, 8)
 
         onProgress?.invoke("后台加载 ${refinedSpec.displayName}…")
@@ -798,7 +820,11 @@ class MangaPipeline(
         val registerTags = resolveRegisterTags(settings)
         val groupTranslations = LinkedHashMap<Int, String>()
         val totalChars = llmUnits.sumOf { it.text.length }
-        val chunkMax = if (refinedSpec.sizeBytes >= 4_000_000_000L) 3 else 4
+        val chunkMax = when {
+            refinedSpec.promptAdapterId == "fumeto_ja_zh_v1" -> 1
+            refinedSpec.sizeBytes >= 4_000_000_000L -> 3
+            else -> 4
+        }
         val chunks = if (llmUnits.size > chunkMax || totalChars >= 120) llmUnits.chunked(chunkMax) else listOf(llmUnits)
         var rollingContext = if (settings.enableContextMemory) {
             getContextMemorySnapshot(settings.activeSeriesId)
