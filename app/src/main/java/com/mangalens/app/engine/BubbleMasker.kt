@@ -16,7 +16,9 @@ import kotlin.math.sqrt
 data class BubbleMaskResult(
     val maskRect: RectF,
     val innerTextRect: RectF,
-    val maskBitmap: Bitmap?
+    val maskBitmap: Bitmap?,
+    /** 12 vertical bands × [leftFrac, rightFrac] normalized to maskRect (0f..1f). */
+    val shapeProfile: FloatArray? = null
 )
 
 /**
@@ -234,11 +236,14 @@ object BubbleMasker {
             return tightFallback(src, textBox, bubbleBox, isSolid = true)
         }
 
-        // Find tight bounding box of eroded mask AND tail-stripped inscribed inner text rect
+        // Find tight bounding box of eroded mask AND tail-stripped inscribed inner text rect (vertical + horizontal tails)
         var minX = pw; var minY = ph; var maxX = 0; var maxY = 0
         val rowWidths = IntArray(ph)
         val rowMinX = IntArray(ph) { pw }
         val rowMaxX = IntArray(ph) { -1 }
+        val colHeights = IntArray(pw)
+        val colMinY = IntArray(pw) { ph }
+        val colMaxY = IntArray(pw) { -1 }
         for (y in 0 until ph) {
             val row = y * pw
             var wRow = 0
@@ -250,6 +255,9 @@ object BubbleMasker {
                     if (y > maxY) maxY = y
                     if (x < rowMinX[y]) rowMinX[y] = x
                     if (x > rowMaxX[y]) rowMaxX[y] = x
+                    if (y < colMinY[x]) colMinY[x] = y
+                    if (y > colMaxY[x]) colMaxY[x] = y
+                    colHeights[x]++
                     wRow++
                 }
             }
@@ -257,12 +265,14 @@ object BubbleMasker {
         }
 
         val maxRowW = rowWidths.maxOrNull() ?: 0
-        // Tail stripping: keep only main body rows whose span >= 55% of widest interior row
-        val bodyThr = max(6, (maxRowW * 0.55f).roundToInt())
+        val maxColH = colHeights.maxOrNull() ?: 0
+        // Tail stripping in BOTH axes: handles tails pointing up, down, left, or right
+        val rowBodyThr = max(6, (maxRowW * 0.55f).roundToInt())
+        val colBodyThr = max(6, (maxColH * 0.55f).roundToInt())
         var bodyTop = -1
         var bodyBot = -1
         for (y in minY..maxY) {
-            if (rowWidths[y] >= bodyThr) {
+            if (rowWidths[y] >= rowBodyThr) {
                 if (bodyTop < 0) bodyTop = y
                 bodyBot = y
             }
@@ -270,24 +280,35 @@ object BubbleMasker {
         if (bodyTop < 0 || bodyBot - bodyTop < 4) {
             bodyTop = minY; bodyBot = maxY
         }
+        var bodyLeft = -1
+        var bodyRight = -1
+        for (x in minX..maxX) {
+            if (colHeights[x] >= colBodyThr) {
+                if (bodyLeft < 0) bodyLeft = x
+                bodyRight = x
+            }
+        }
+        if (bodyLeft < 0 || bodyRight - bodyLeft < 4) {
+            bodyLeft = minX; bodyRight = maxX
+        }
 
-        // Take safe inner span using 20th/80th percentile-ish narrowing around main body rows
+        // Take safe inner span using tail-stripped body rows & columns
         val spanTop = (bodyTop + (bodyBot - bodyTop) * 0.14f).roundToInt().coerceIn(minY, maxY)
         val spanBot = (bodyBot - (bodyBot - bodyTop) * 0.14f).roundToInt().coerceIn(spanTop, maxY)
-        var innerL = 0
-        var innerR = pw - 1
+        var innerL = bodyLeft
+        var innerR = bodyRight
         for (y in spanTop..spanBot) {
-            if (rowWidths[y] >= bodyThr * 0.85f) {
+            if (rowWidths[y] >= rowBodyThr * 0.85f) {
                 innerL = max(innerL, rowMinX[y])
                 innerR = min(innerR, rowMaxX[y])
             }
         }
-        if (innerR - innerL < (maxX - minX) * 0.35f) {
+        if (innerR - innerL < (bodyRight - bodyLeft) * 0.45f) {
             val midY = (bodyTop + bodyBot) / 2
-            val wMid = max(4, (maxRowW * 0.72f).roundToInt())
-            val cx = if (rowMinX[midY] <= rowMaxX[midY]) (rowMinX[midY] + rowMaxX[midY]) / 2 else (minX + maxX) / 2
-            innerL = (cx - wMid / 2).coerceIn(minX, maxX)
-            innerR = (cx + wMid / 2).coerceIn(innerL + 2, maxX)
+            val wMid = max(4, ((bodyRight - bodyLeft) * 0.78f).roundToInt())
+            val cx = if (rowMinX[midY] <= rowMaxX[midY]) (rowMinX[midY] + rowMaxX[midY]) / 2 else (bodyLeft + bodyRight) / 2
+            innerL = (cx - wMid / 2).coerceIn(bodyLeft, bodyRight)
+            innerR = (cx + wMid / 2).coerceIn(innerL + 2, bodyRight)
         }
 
         // Build clean tight ALPHA_8 mask bitmap covering only [minX..maxX, minY..maxY]
@@ -304,6 +325,35 @@ object BubbleMasker {
         }
         val buf = java.nio.ByteBuffer.wrap(alphaPixels)
         maskBmp.copyPixelsFromBuffer(buf)
+
+        // Compute 12-band horizontal contour profile (normalized 0..1 inside maskRect) for oval/shape-fitted text
+        val bands = SHAPE_PROFILE_BANDS
+        val shapeProfile = FloatArray(bands * 2)
+        val bandInset = 0.04f
+        for (b in 0 until bands) {
+            val y0 = minY + (b * bh) / bands
+            val y1 = minY + (((b + 1) * bh) / bands).coerceAtLeast(b * bh / bands + 1).coerceAtMost(bh)
+            var bMinX = bw
+            var bMaxX = -1
+            for (y in y0 until y1) {
+                val rMin = rowMinX[y]
+                val rMax = rowMaxX[y]
+                if (rMin <= rMax) {
+                    bMinX = min(bMinX, (rMin - minX).coerceIn(0, bw - 1))
+                    bMaxX = max(bMaxX, (rMax - minX).coerceIn(0, bw - 1))
+                }
+            }
+            if (bMinX <= bMaxX) {
+                val lf = (bMinX.toFloat() / bw).coerceIn(0f, 1f)
+                val rf = ((bMaxX + 1).toFloat() / bw).coerceIn(lf, 1f)
+                val pad = (rf - lf) * bandInset
+                shapeProfile[b * 2] = (lf + pad).coerceIn(0f, 0.95f)
+                shapeProfile[b * 2 + 1] = (rf - pad).coerceIn(shapeProfile[b * 2] + 0.05f, 1f)
+            } else {
+                shapeProfile[b * 2] = 0.15f
+                shapeProfile[b * 2 + 1] = 0.85f
+            }
+        }
 
         // Slight edge feathering via paint isn't needed on bilinear-scaled ALPHA_8,
         // but a 1px soft blur at patch scale eliminates stair-stepping on diagonal ovals!
@@ -328,29 +378,46 @@ object BubbleMasker {
             pTop + (maxY + 1) * invY
         )
 
-        val safeInsetX = ((innerR - innerL) * 0.06f).coerceAtLeast(1f)
-        val safeInsetY = ((bodyBot - bodyTop) * 0.07f).coerceAtLeast(1f)
-        val innerTextRect = RectF(
+        val safeInsetX = ((innerR - innerL) * 0.05f).coerceAtLeast(1f)
+        val safeInsetY = ((bodyBot - bodyTop) * 0.06f).coerceAtLeast(1f)
+        val bodyInnerRect = RectF(
             pLeft + (innerL + safeInsetX) * invX,
             pTop + (bodyTop + safeInsetY) * invY,
             pLeft + (innerR + 1 - safeInsetX) * invX,
             pTop + (bodyBot + 1 - safeInsetY) * invY
         )
 
-        // Ensure innerTextRect stays comfortably sized for textBox if contour had narrow waist
-        val finalInner = if (innerTextRect.width() < textBox.width() * 0.55f || innerTextRect.height() < textBox.height() * 0.55f) {
-            RectF(
-                max(maskRect.left + 4f, textBox.left),
-                max(maskRect.top + 4f, textBox.top),
-                min(maskRect.right - 4f, textBox.right),
-                min(maskRect.bottom - 4f, textBox.bottom)
-            )
-        } else innerTextRect
+        // Anchor to original textBox when mask is oversized (giant balloon / merged double bubble)
+        // so translated text stays right where the artist originally lettered it!
+        val textArea = max(1f, textBox.width() * textBox.height())
+        val maskArea = max(1f, maskRect.width() * maskRect.height())
+        val finalInner = when {
+            maskArea > textArea * 3.6f -> {
+                val expandX = max(8f, textBox.width() * 0.22f)
+                val expandY = max(8f, textBox.height() * 0.18f)
+                RectF(
+                    max(maskRect.left + 4f, textBox.left - expandX),
+                    max(maskRect.top + 4f, textBox.top - expandY),
+                    min(maskRect.right - 4f, textBox.right + expandX),
+                    min(maskRect.bottom - 4f, textBox.bottom + expandY)
+                )
+            }
+            bodyInnerRect.width() < textBox.width() * 0.55f || bodyInnerRect.height() < textBox.height() * 0.55f -> {
+                RectF(
+                    max(maskRect.left + 4f, textBox.left),
+                    max(maskRect.top + 4f, textBox.top),
+                    min(maskRect.right - 4f, textBox.right),
+                    min(maskRect.bottom - 4f, textBox.bottom)
+                )
+            }
+            else -> bodyInnerRect
+        }
 
         return BubbleMaskResult(
             maskRect = maskRect,
             innerTextRect = finalInner,
-            maskBitmap = smoothMask
+            maskBitmap = smoothMask,
+            shapeProfile = shapeProfile
         )
     }
 
@@ -444,4 +511,6 @@ object BubbleMasker {
             maskBitmap = null
         )
     }
+
+    private const val SHAPE_PROFILE_BANDS = 12
 }

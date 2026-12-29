@@ -286,7 +286,9 @@ data class TranslatedBubble(
     val tier: TranslationTier = TranslationTier.DRAFT,
     val maskRect: RectF? = null,
     val innerTextRect: RectF? = null,
-    val maskBitmap: Bitmap? = null
+    val maskBitmap: Bitmap? = null,
+    /** Normalized [leftFrac, rightFrac] pairs across vertical bands of maskRect for contour-aware lettering. */
+    val shapeProfile: FloatArray? = null
 )
 
 data class PipelineTiming(

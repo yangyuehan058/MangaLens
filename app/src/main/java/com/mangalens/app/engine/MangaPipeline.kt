@@ -1146,7 +1146,8 @@ class MangaPipeline(
             bgSample = bg,
             maskRect = mask.maskRect,
             innerTextRect = mask.innerTextRect,
-            maskBitmap = mask.maskBitmap
+            maskBitmap = mask.maskBitmap,
+            shapeProfile = mask.shapeProfile
         )
     }
 
@@ -1187,7 +1188,8 @@ class MangaPipeline(
             tier = tier,
             maskRect = mask?.maskRect,
             innerTextRect = mask?.innerTextRect,
-            maskBitmap = mask?.maskBitmap
+            maskBitmap = mask?.maskBitmap,
+            shapeProfile = mask?.shapeProfile
         )
     }
 
