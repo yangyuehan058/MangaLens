@@ -61,6 +61,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import com.mangalens.app.core.DeviceProfiler
 import com.mangalens.app.core.ThemeMode
+import com.mangalens.app.core.TranslationRunMode
 import com.mangalens.app.service.ScreenCaptureService
 import com.mangalens.app.ui.DebugTestScreen
 import com.mangalens.app.ui.HomeScreen
@@ -160,6 +161,8 @@ class MainActivity : ComponentActivity() {
             val dualRefinedModel = remember(settings.dualRefinedModelId, installedIds, catalog) {
                 app.modelRegistry.getInstalledRefinedSpec(settings.dualRefinedModelId)
             }
+            val isNmtOnly = settings.translationRunMode == TranslationRunMode.SINGLE &&
+                activeModel?.engine == "onnx_nmt"
 
             val showCompactTopBar by remember {
                 derivedStateOf {
@@ -278,6 +281,8 @@ class MainActivity : ComponentActivity() {
                                             activeModel = activeModel,
                                             dualFastModel = dualFastModel,
                                             dualRefinedModel = dualRefinedModel,
+                                            contextCount = contextPairs.size,
+                                            isNmtOnly = isNmtOnly,
                                             isServiceRunning = isRunning,
                                             hasOverlayPermission = Settings.canDrawOverlays(this@MainActivity).also { hasOverlay = it },
                                             onRequestOverlayPermission = {
@@ -305,7 +310,8 @@ class MainActivity : ComponentActivity() {
                                             onChangeSourceLang = { l -> app.settingsStore.update { it.copy(sourceLang = l) } },
                                             onChangeTargetLang = { l -> app.settingsStore.update { it.copy(targetLang = l) } },
                                             onGoModelHub = { selectedTab = 1 },
-                                            onGoTestPage = { selectedTab = 2 }
+                                            onGoTestPage = { selectedTab = 2 },
+                                            onGoSettings = { selectedTab = 3 }
                                         )
                                         1 -> ModelHubScreen(
                                             deviceProfile = deviceProfile,
@@ -380,6 +386,7 @@ class MainActivity : ComponentActivity() {
                                             settings = settings,
                                             scrollState = settingsScroll,
                                             contextPairs = contextPairs,
+                                            isNmtOnly = isNmtOnly,
                                             onUpdate = { app.settingsStore.update(it) },
                                             onSwitchSeries = { id ->
                                                 app.settingsStore.switchSeriesProfile(id)
@@ -399,10 +406,15 @@ class MainActivity : ComponentActivity() {
                                             },
                                             onAddGlossary = { s, t -> app.settingsStore.addGlossary(s, t) },
                                             onRemoveGlossary = { s -> app.settingsStore.removeGlossary(s) },
+                                            onRemoveContextPair = { idx ->
+                                                app.pipeline.removeContextPair(settings.activeSeriesId, idx)
+                                                contextRev++
+                                                Toast.makeText(this@MainActivity, "已移除该条连读记忆", Toast.LENGTH_SHORT).show()
+                                            },
                                             onClearContext = {
                                                 app.pipeline.clearContextMemory(settings.activeSeriesId)
                                                 contextRev++
-                                                Toast.makeText(this@MainActivity, "已清空当前作品的语境记忆", Toast.LENGTH_SHORT).show()
+                                                Toast.makeText(this@MainActivity, "已清空当前作品的连读记忆", Toast.LENGTH_SHORT).show()
                                             },
                                             onReplayOnboarding = { app.settingsStore.setOnboardingCompleted(false) }
                                         )

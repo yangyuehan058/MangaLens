@@ -3,9 +3,9 @@ package com.mangalens.app.ui
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,20 +21,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.AutoAwesomeMosaic
 import androidx.compose.material.icons.outlined.BatterySaver
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FormatColorText
-import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Speed
-import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -44,6 +43,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -54,13 +54,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mangalens.app.core.AppSettings
 import com.mangalens.app.core.ContextPair
 import com.mangalens.app.core.FreeTextStyle
 import com.mangalens.app.core.LayoutStyle
+import com.mangalens.app.core.RegisterTag
 import com.mangalens.app.core.ThemeMode
+import com.mangalens.app.core.TranslationStyle
 import com.mangalens.app.ui.components.MochiIconTile
 import com.mangalens.app.ui.components.MochiListRow
 import com.mangalens.app.ui.components.MochiSwitch
@@ -69,10 +72,15 @@ import com.mangalens.app.ui.components.SegmentedPillRow
 import com.mangalens.app.ui.components.StatusBadge
 import com.mangalens.app.ui.theme.MochiShapes
 import com.mangalens.app.ui.theme.SectionCard
-import com.mangalens.app.ui.theme.TileBlue
+import com.mangalens.app.ui.theme.StatusOkBgDark
+import com.mangalens.app.ui.theme.StatusOkBgLight
+import com.mangalens.app.ui.theme.StatusOkDark
+import com.mangalens.app.ui.theme.StatusOkLight
+import com.mangalens.app.ui.theme.StatusWarnBgDark
+import com.mangalens.app.ui.theme.StatusWarnBgLight
+import com.mangalens.app.ui.theme.StatusWarnDark
+import com.mangalens.app.ui.theme.StatusWarnLight
 import com.mangalens.app.ui.theme.TileGreen
-import com.mangalens.app.ui.theme.TileIndigo
-import com.mangalens.app.ui.theme.TilePurple
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -80,18 +88,26 @@ fun SettingsScreen(
     settings: AppSettings,
     scrollState: ScrollState = rememberScrollState(),
     contextPairs: List<ContextPair> = emptyList(),
+    isNmtOnly: Boolean = false,
     onUpdate: ((AppSettings) -> AppSettings) -> Unit,
     onSwitchSeries: (String) -> Unit,
     onCreateSeries: (String) -> Unit,
     onDeleteActiveSeries: () -> Unit,
     onAddGlossary: (String, String) -> Unit,
     onRemoveGlossary: (String) -> Unit,
+    onRemoveContextPair: (Int) -> Unit = {},
     onClearContext: () -> Unit,
     onReplayOnboarding: () -> Unit
 ) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val ty = MaterialTheme.typography
+    val isDark = cs.background.red < 0.3f
+    val okColor = if (isDark) StatusOkDark else StatusOkLight
+    val okBg = if (isDark) StatusOkBgDark else StatusOkBgLight
+    val warnColor = if (isDark) StatusWarnDark else StatusWarnLight
+    val warnBg = if (isDark) StatusWarnBgDark else StatusWarnBgLight
+
     var srcInput by remember { mutableStateOf("") }
     var tgtInput by remember { mutableStateOf("") }
     var seriesInput by remember { mutableStateOf("") }
@@ -135,12 +151,15 @@ fun SettingsScreen(
             }
         }
 
-        // Per-series character & context profiles
+        // Unified Book Card: one place for switching series, tone tags, glossary, and rolling context memory
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SectionHeader("作品预设（独立术语与语境）", icon = Icons.AutoMirrored.Outlined.MenuBook)
+            SectionHeader("当前作品（一书一档）· ${activeProfile.name}", icon = Icons.AutoMirrored.Outlined.MenuBook)
             SectionCard(contentPadding = 14.dp) {
+                // Step 1: Switch / Create book profile
+                BookStepLabel("① 切换或新建作品")
+                Spacer(Modifier.height(4.dp))
                 Text(
-                    "每部漫画单独保存阅读序、文风、角色口吻、术语表与最近 8 句跨页记忆，切书不串台。",
+                    "每部漫画单独保存以下 3 项设置（文风与说话习惯、固定译名、连读记忆），切书不串味。",
                     style = ty.bodySmall,
                     color = cs.onSurfaceVariant
                 )
@@ -154,7 +173,7 @@ fun SettingsScreen(
                         )
                     }
                 }
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -163,7 +182,7 @@ fun SettingsScreen(
                     OutlinedTextField(
                         value = seriesInput,
                         onValueChange = { seriesInput = it },
-                        label = { Text("新建作品预设") },
+                        label = { Text("新建作品") },
                         placeholder = { Text("如：某韩漫 / 某日漫", style = ty.bodySmall) },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
@@ -186,12 +205,283 @@ fun SettingsScreen(
                         }
                     }
                 }
+
+                Spacer(Modifier.height(14.dp))
+                HorizontalDivider(thickness = 0.5.dp, color = cs.outlineVariant)
+                Spacer(Modifier.height(14.dp))
+
+                // Step 2: Style & 1-tap register tags (zero typing required)
+                BookStepLabel("② 翻译风格与说话习惯（点选即生效）")
+                Spacer(Modifier.height(8.dp))
+                val styles = TranslationStyle.entries
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    styles.chunked(3).forEach { rowItems ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            rowItems.forEach { st ->
+                                val selected = settings.translationStyle == st
+                                Surface(
+                                    onClick = { onUpdate { it.copy(translationStyle = st) } },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 38.dp),
+                                    shape = MochiShapes.chip,
+                                    color = if (selected) cs.primaryContainer else cs.surfaceContainer,
+                                    border = if (selected) BorderStroke(1.dp, cs.primary.copy(alpha = 0.55f)) else null
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = st.shortName,
+                                            style = ty.labelMedium.copy(
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                            ),
+                                            color = if (selected) cs.onPrimaryContainer else cs.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "细调口吻标签（不用打字，可多选）",
+                    style = ty.labelSmall,
+                    color = cs.onSurfaceVariant
+                )
+                Spacer(Modifier.height(4.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    RegisterTag.entries.forEach { tag ->
+                        val isSelected = tag.name in settings.registerTags
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = {
+                                onUpdate { cur ->
+                                    val next = if (isSelected) {
+                                        cur.registerTags - tag.name
+                                    } else {
+                                        cur.registerTags + tag.name
+                                    }
+                                    cur.copy(registerTags = next)
+                                }
+                            },
+                            label = { Text(tag.label, style = ty.labelMedium) }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                SettingSwitchRow(
+                    title = "附带风格参考例句",
+                    subtitle = "默认关闭，避免预设例句把无关作品带偏成同一口吻",
+                    checked = settings.useStyleAnchor,
+                    onCheckedChange = { v -> onUpdate { it.copy(useStyleAnchor = v) } }
+                )
+                Spacer(Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = settings.customStyleNote,
+                    onValueChange = { v -> onUpdate { it.copy(customStyleNote = v) } },
+                    label = { Text("补充说明（选填）") },
+                    placeholder = { Text("例：女主叫男主欧巴，两人刚认识语气略生疏", style = ty.bodySmall) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = false,
+                    maxLines = 3
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "提示：手机端 1.8B 小模型仅能据此微调称谓、语气与节奏，无法替代 4B–7B 或云端多模态模型的剧情理解。",
+                    style = ty.labelSmall,
+                    color = cs.onSurfaceVariant
+                )
+
+                Spacer(Modifier.height(14.dp))
+                HorizontalDivider(thickness = 0.5.dp, color = cs.outlineVariant)
+                Spacer(Modifier.height(14.dp))
+
+                // Step 3: Persistent Glossary (long-term rules)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    BookStepLabel("③ 固定译名表（长期生效）")
+                    if (settings.glossary.isNotEmpty()) {
+                        StatusBadge("${settings.glossary.size} 条", cs.primaryContainer, cs.onPrimaryContainer)
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "锁定人名或专有名词，每页都会优先按这里翻；长按译文气泡也能快速添加。",
+                    style = ty.bodySmall,
+                    color = cs.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = srcInput,
+                        onValueChange = { srcInput = it },
+                        label = { Text("原文") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = tgtInput,
+                        onValueChange = { tgtInput = it },
+                        label = { Text("译名") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = {
+                            onAddGlossary(srcInput, tgtInput)
+                            srcInput = ""
+                            tgtInput = ""
+                        },
+                        shape = RoundedCornerShape(11.dp),
+                        modifier = Modifier.height(50.dp)
+                    ) {
+                        Icon(Icons.Outlined.Add, contentDescription = "添加")
+                    }
+                }
+                if (settings.glossary.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    settings.glossary.forEachIndexed { idx, entry ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("${entry.source}  →  ${entry.target}", modifier = Modifier.weight(1f), style = ty.bodyMedium)
+                            IconButton(onClick = { onRemoveGlossary(entry.source) }) {
+                                Icon(Icons.Outlined.Close, contentDescription = "删除词条", tint = cs.onSurfaceVariant)
+                            }
+                        }
+                        if (idx < settings.glossary.lastIndex) {
+                            HorizontalDivider(thickness = 0.5.dp, color = cs.outlineVariant)
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(14.dp))
+                HorizontalDivider(thickness = 0.5.dp, color = cs.outlineVariant)
+                Spacer(Modifier.height(14.dp))
+
+                // Step 4: Rolling Cross-Page Context Memory (transparent, toggleable, per-line deletable)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            BookStepLabel("④ 跨页连读记忆")
+                            val (badgeText, badgeBg, badgeFg) = when {
+                                !settings.enableContextMemory -> Triple("已关闭", cs.surfaceContainerHigh, cs.onSurfaceVariant)
+                                isNmtOnly -> Triple("极速包不用", warnBg, warnColor)
+                                else -> Triple("生效中 ${contextPairs.size}/8", okBg, okColor)
+                            }
+                            StatusBadge(text = badgeText, containerColor = badgeBg, contentColor = badgeFg)
+                        }
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            "仅 GGUF / 双轨精译时生效：帮模型认清跨页的「他/她/那个」及称呼一致，不会改变整本书画风；已自动过滤低置信 OCR 乱码。",
+                            style = ty.bodySmall,
+                            color = cs.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    MochiSwitch(
+                        checked = settings.enableContextMemory,
+                        onCheckedChange = { v -> onUpdate { it.copy(enableContextMemory = v) } }
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(cs.surfaceContainerLow)
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    if (contextPairs.isEmpty()) {
+                        Text(
+                            if (settings.enableContextMemory) {
+                                "暂无记录。用精译模型翻过漫画后，最近 8 句会自动出现在这里；如果哪句翻错了，可直接点右侧 × 删掉它，避免带偏下一页。"
+                            } else {
+                                "连读记忆已关闭。每页将独立翻译，不读取也不写入历史对白。"
+                            },
+                            style = ty.bodySmall,
+                            color = cs.onSurfaceVariant
+                        )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            contextPairs.forEachIndexed { idx, pair ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "${idx + 1}.",
+                                        style = ty.labelSmall,
+                                        color = cs.onSurfaceVariant,
+                                        modifier = Modifier.width(18.dp)
+                                    )
+                                    Text(
+                                        text = "${pair.source}  →  ${pair.target}",
+                                        style = ty.bodySmall,
+                                        color = cs.onSurface,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    IconButton(
+                                        onClick = { onRemoveContextPair(idx) },
+                                        modifier = Modifier.size(30.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Outlined.Close,
+                                            contentDescription = "删除此条记忆",
+                                            tint = cs.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                                if (idx < contextPairs.lastIndex) {
+                                    HorizontalDivider(thickness = 0.5.dp, color = cs.outlineVariant.copy(alpha = 0.6f))
+                                }
+                            }
+                        }
+                    }
+                }
+                if (contextPairs.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = onClearContext,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(11.dp)
+                    ) {
+                        Text("清空「${activeProfile.name}」的全部连读记忆 (${contextPairs.size})")
+                    }
+                }
             }
         }
 
-        // Translation fluency, expressiveness & role card
+        // Global translation engine fluency knobs
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SectionHeader("翻译流畅度与角色口吻 · ${activeProfile.name}", icon = Icons.Outlined.AutoAwesome)
+            SectionHeader("翻译流畅度（全局引擎）", icon = Icons.Outlined.AutoAwesome)
             SectionCard(contentPadding = 14.dp) {
                 SettingSwitchRow(
                     title = "跨气泡合句翻译",
@@ -215,69 +505,6 @@ fun SettingsScreen(
                     selectedIndex = tempIndex,
                     onSelect = { idx -> onUpdate { it.copy(temperature = tempStops[idx]) } }
                 )
-                Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = settings.customStyleNote,
-                    onValueChange = { v -> onUpdate { it.copy(customStyleNote = v) } },
-                    label = { Text("角色关系与口吻锚点") },
-                    placeholder = { Text("例：女主叫男主前辈且全程用敬语，语气克制暧昧", style = ty.bodySmall) },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = false,
-                    maxLines = 3
-                )
-                Spacer(Modifier.height(10.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(cs.surfaceContainerLow)
-                        .padding(horizontal = 12.dp, vertical = 10.dp)
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("当前已记忆的跨页语境", style = ty.labelMedium, color = cs.onSurface)
-                            StatusBadge(
-                                text = "${contextPairs.size}/8 句",
-                                containerColor = if (contextPairs.isNotEmpty()) cs.primaryContainer else cs.surfaceContainerHigh,
-                                contentColor = if (contextPairs.isNotEmpty()) cs.onPrimaryContainer else cs.onSurfaceVariant
-                            )
-                        }
-                        if (contextPairs.isEmpty()) {
-                            Text(
-                                "暂无记录。仅 GGUF 精译与双轨精译会读写并持久化保存；极速直译模型不使用上下文。",
-                                style = ty.bodySmall,
-                                color = cs.onSurfaceVariant
-                            )
-                        } else {
-                            contextPairs.takeLast(3).forEach { pair ->
-                                Text(
-                                    text = "${pair.source}  →  ${pair.target}",
-                                    style = ty.bodySmall,
-                                    color = cs.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Text(
-                                "注：仅 GGUF / 双轨精译生效；主要用于跨页消解「他/她/那个/省略主语」及称谓一致，完整单句本身变化不会太明显。",
-                                style = ty.labelSmall,
-                                color = cs.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-                OutlinedButton(
-                    onClick = onClearContext,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(11.dp)
-                ) {
-                    Text("清空「${activeProfile.name}」的跨页语境记忆")
-                }
             }
         }
 
@@ -336,66 +563,6 @@ fun SettingsScreen(
                     checked = settings.showOriginalBorderHint,
                     onCheckedChange = { v -> onUpdate { it.copy(showOriginalBorderHint = v) } }
                 )
-            }
-        }
-
-        // Glossary (scoped to active series profile)
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SectionHeader("术语表 · ${activeProfile.name}", icon = Icons.Outlined.Translate)
-            SectionCard(contentPadding = 14.dp) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedTextField(
-                        value = srcInput,
-                        onValueChange = { srcInput = it },
-                        label = { Text("原文") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = tgtInput,
-                        onValueChange = { tgtInput = it },
-                        label = { Text("译名") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Button(
-                        onClick = {
-                            onAddGlossary(srcInput, tgtInput)
-                            srcInput = ""
-                            tgtInput = ""
-                        },
-                        shape = RoundedCornerShape(11.dp),
-                        modifier = Modifier.height(50.dp)
-                    ) {
-                        Icon(Icons.Outlined.Add, contentDescription = "添加")
-                    }
-                }
-                if (settings.glossary.isEmpty()) {
-                    Spacer(Modifier.height(10.dp))
-                    Text("暂无词条。长按任意译文气泡也可快捷加入当前作品。", style = ty.bodySmall, color = cs.onSurfaceVariant)
-                } else {
-                    Spacer(Modifier.height(8.dp))
-                    settings.glossary.forEachIndexed { idx, entry ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("${entry.source}  →  ${entry.target}", modifier = Modifier.weight(1f), style = ty.bodyMedium)
-                            IconButton(onClick = { onRemoveGlossary(entry.source) }) {
-                                Icon(Icons.Outlined.Close, contentDescription = "删除", tint = cs.onSurfaceVariant)
-                            }
-                        }
-                        if (idx < settings.glossary.lastIndex) {
-                            HorizontalDivider(thickness = 0.5.dp, color = cs.outlineVariant)
-                        }
-                    }
-                }
             }
         }
 
@@ -472,6 +639,15 @@ fun SettingsScreen(
 
         Spacer(Modifier.height(104.dp))
     }
+}
+
+@Composable
+private fun BookStepLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+        color = MaterialTheme.colorScheme.onSurface
+    )
 }
 
 @Composable

@@ -15,6 +15,7 @@ import com.mangalens.app.core.OcrItem
 import com.mangalens.app.core.PipelineResult
 import com.mangalens.app.core.PipelineTiming
 import com.mangalens.app.core.PreparedPageContext
+import com.mangalens.app.core.RegisterTag
 import com.mangalens.app.core.TranslatedBubble
 import com.mangalens.app.core.TranslationRunMode
 import com.mangalens.app.core.TranslationTier
@@ -82,6 +83,47 @@ class MangaPipeline(
         resultCache.clear()
     }
 
+    fun removeContextPair(seriesId: String, index: Int) {
+        synchronized(contextLock) {
+            val deque = contextBySeries[seriesId] ?: return
+            if (index !in deque.indices) return
+            val items = deque.toMutableList()
+            items.removeAt(index)
+            if (items.isEmpty()) {
+                contextBySeries.remove(seriesId)
+            } else {
+                val next = ArrayDeque<ContextPair>()
+                items.forEach { next.addLast(it) }
+                contextBySeries[seriesId] = next
+            }
+            saveContextMemoryLocked()
+        }
+        resultCache.clear()
+    }
+
+    private fun resolveRegisterTags(settings: AppSettings): List<RegisterTag> =
+        settings.registerTags.mapNotNull { name ->
+            runCatching { RegisterTag.valueOf(name) }.getOrNull()
+        }
+
+    private fun hasMeaningfulText(s: String): Boolean =
+        s.any { ch ->
+            ch.isLetterOrDigit() ||
+                ch.code in 0x4E00..0x9FFF ||
+                ch.code in 0x3040..0x30FF ||
+                ch.code in 0xAC00..0xD7AF
+        }
+
+    private fun isValidContextPair(source: String, target: String, minOcrConf: Float = 1f): Boolean {
+        val s = source.trim()
+        val t = target.trim()
+        return minOcrConf >= MIN_CTX_OCR_CONF &&
+            s.length >= 2 &&
+            t.length >= 2 &&
+            !s.equals(t, ignoreCase = true) &&
+            hasMeaningfulText(s)
+    }
+
     private fun loadContextMemory() = synchronized(contextLock) {
         val raw = contextPrefs.getString(KEY_SERIES_MAP, null) ?: return@synchronized
         runCatching {
@@ -129,10 +171,12 @@ class MangaPipeline(
         synchronized(contextLock) {
             val deque = contextBySeries.getOrPut(seriesId) { ArrayDeque() }
             for (p in pairs) {
-                if (p.source.isBlank() || p.target.isBlank()) continue
+                if (!isValidContextPair(p.source, p.target)) continue
+                if (deque.lastOrNull() == p) continue
                 deque.addLast(p)
                 while (deque.size > MAX_SERIES_CONTEXT) deque.removeFirst()
             }
+            if (deque.isEmpty()) contextBySeries.remove(seriesId)
             saveContextMemoryLocked()
         }
     }
@@ -165,7 +209,10 @@ class MangaPipeline(
             (settings.targetLang.ordinal.toLong() shl 24) xor
             (settings.comicMode.ordinal.toLong() shl 32) xor
             (settings.translationStyle.ordinal.toLong() shl 40) xor
+            settings.registerTags.hashCode().toLong() xor
             settings.customStyleNote.hashCode().toLong() xor
+            (if (settings.enableContextMemory) 0x2468L else 0x1357L) xor
+            (if (settings.useStyleAnchor) 0x99L else 0x33L) xor
             settings.glossary.hashCode().toLong() xor
             settings.activeSeriesId.hashCode().toLong() xor
             (if (settings.mergeSplitBubbles) 0x55L else 0xAAL) xor
@@ -417,7 +464,10 @@ class MangaPipeline(
                     listOf(llmUnits)
                 }
 
-                var rollingContext = getContextMemorySnapshot(settings.activeSeriesId)
+                val registerTags = resolveRegisterTags(settings)
+                var rollingContext = if (settings.enableContextMemory) {
+                    getContextMemorySnapshot(settings.activeSeriesId)
+                } else emptyList()
                 val promptLang = if (settings.sourceLang == Lang.AUTO) Lang.AUTO else settings.sourceLang
                 val runTemp = effectiveTemp(settings)
                 val promptGlossary = settings.glossary.take(MAX_GLOSSARY_ITEMS)
@@ -431,7 +481,7 @@ class MangaPipeline(
                     onProgress?.invoke(label)
 
                     val expectedIds = chunk.map { it.bubble.id }
-                    val chunkCtx = rollingContext.takeLast(ctxLimit)
+                    val chunkCtx = if (settings.enableContextMemory) rollingContext.takeLast(ctxLimit) else emptyList()
                     usedContextCount = maxOf(usedContextCount, chunkCtx.size)
                     usedGlossaryCount = maxOf(usedGlossaryCount, promptGlossary.size)
                     val payload = PromptAdapters.buildBatchPrompt(
@@ -442,7 +492,9 @@ class MangaPipeline(
                         style = settings.translationStyle,
                         customStyleNote = settings.customStyleNote,
                         glossary = promptGlossary,
-                        previousContext = chunkCtx
+                        previousContext = chunkCtx,
+                        registerTags = registerTags,
+                        useStyleAnchor = settings.useStyleAnchor
                     )
                     val maxTok = (chunk.sumOf { it.text.length } * 2 + 80).coerceIn(128, 680)
                     val rawOut = LlamaBridge.generate(
@@ -468,7 +520,9 @@ class MangaPipeline(
                             style = settings.translationStyle,
                             customStyleNote = settings.customStyleNote,
                             glossary = promptGlossary,
-                            previousContext = chunkCtx
+                            previousContext = chunkCtx,
+                            registerTags = registerTags,
+                            useStyleAnchor = settings.useStyleAnchor
                         )
                         val singleRaw = LlamaBridge.generate(
                             systemPrompt = sp.systemPrompt,
@@ -502,7 +556,8 @@ class MangaPipeline(
                                 pairs = draftPairs,
                                 targetLang = settings.targetLang,
                                 style = settings.translationStyle,
-                                customStyleNote = settings.customStyleNote
+                                customStyleNote = settings.customStyleNote,
+                                registerTags = registerTags
                             )
                             val polishRaw = LlamaBridge.generate(
                                 systemPrompt = polishPayload.systemPrompt,
@@ -524,11 +579,13 @@ class MangaPipeline(
                         }
                     }
 
-                    val chunkPairs = chunk.mapNotNull { item ->
-                        val t = groupTranslations[item.bubble.id]?.trim().orEmpty()
-                        if (t.isNotEmpty()) ContextPair(item.text, t) else null
+                    if (settings.enableContextMemory) {
+                        val chunkPairs = chunk.mapNotNull { item ->
+                            val t = groupTranslations[item.bubble.id]?.trim().orEmpty()
+                            if (isValidContextPair(item.text, t, item.confidence)) ContextPair(item.text, t) else null
+                        }
+                        rollingContext = (rollingContext + chunkPairs).takeLast(MAX_SERIES_CONTEXT)
                     }
-                    rollingContext = (rollingContext + chunkPairs).takeLast(MAX_SERIES_CONTEXT)
 
                     if (chunks.size > 1 && ci < chunks.lastIndex && onPartialResult != null) {
                         val expandedPartial = SentenceMerger.expandTranslations(mergedGroups, groupTranslations)
@@ -568,10 +625,12 @@ class MangaPipeline(
         val expandedTranslations = SentenceMerger.expandTranslations(effectiveGroups, groupTranslations)
         val initialTier = if (isNmtMode) TranslationTier.DRAFT else TranslationTier.REFINED
         val rendered = buildRenderedList(ocrItems, expandedTranslations, bgSamples, bubbleMasks, initialTier)
-        if (warning == null && effectiveUnits.isNotEmpty() && !isNmtMode) {
-            val newPairs = effectiveUnits.takeLast(MAX_SERIES_CONTEXT).mapNotNull { unit ->
+        if (warning == null && effectiveGroups.isNotEmpty() && !isNmtMode && settings.enableContextMemory) {
+            val newPairs = effectiveGroups.takeLast(MAX_SERIES_CONTEXT).mapNotNull { group ->
+                val unit = group.proxyItem
+                val minConf = group.members.minOf { it.confidence }
                 val t = groupTranslations[unit.bubble.id]?.trim().orEmpty()
-                if (t.isNotEmpty()) ContextPair(unit.text, t) else null
+                if (isValidContextPair(unit.text, t, minConf)) ContextPair(unit.text, t) else null
             }
             appendSeriesContext(settings.activeSeriesId, newPairs)
         }
@@ -693,10 +752,13 @@ class MangaPipeline(
             if (st.backend.isNotBlank()) cpuBackend = st.backend
         }
 
+        val registerTags = resolveRegisterTags(settings)
         val groupTranslations = LinkedHashMap<Int, String>()
         val totalChars = llmUnits.sumOf { it.text.length }
         val chunks = if (llmUnits.size >= 5 || totalChars >= 120) llmUnits.chunked(4) else listOf(llmUnits)
-        var rollingContext = getContextMemorySnapshot(settings.activeSeriesId)
+        var rollingContext = if (settings.enableContextMemory) {
+            getContextMemorySnapshot(settings.activeSeriesId)
+        } else emptyList()
         val promptLang = if (settings.sourceLang == Lang.AUTO) Lang.AUTO else settings.sourceLang
         val runTemp = effectiveTemp(settings)
         val promptGlossary = settings.glossary.take(MAX_GLOSSARY_ITEMS)
@@ -708,7 +770,7 @@ class MangaPipeline(
                 else "后台精译 (${chunk.size} 句)…"
             )
             val expectedIds = chunk.map { it.bubble.id }
-            val chunkCtx = rollingContext.takeLast(ctxLimit)
+            val chunkCtx = if (settings.enableContextMemory) rollingContext.takeLast(ctxLimit) else emptyList()
             usedContextCount = maxOf(usedContextCount, chunkCtx.size)
             usedGlossaryCount = maxOf(usedGlossaryCount, promptGlossary.size)
             val payload = PromptAdapters.buildBatchPrompt(
@@ -719,7 +781,9 @@ class MangaPipeline(
                 style = settings.translationStyle,
                 customStyleNote = settings.customStyleNote,
                 glossary = promptGlossary,
-                previousContext = chunkCtx
+                previousContext = chunkCtx,
+                registerTags = registerTags,
+                useStyleAnchor = settings.useStyleAnchor
             )
             val maxTok = (chunk.sumOf { it.text.length } * 2 + 80).coerceIn(128, 680)
             val rawOut = LlamaBridge.generate(
@@ -746,7 +810,9 @@ class MangaPipeline(
                     style = settings.translationStyle,
                     customStyleNote = settings.customStyleNote,
                     glossary = promptGlossary,
-                    previousContext = chunkCtx
+                    previousContext = chunkCtx,
+                    registerTags = registerTags,
+                    useStyleAnchor = settings.useStyleAnchor
                 )
                 val singleRaw = LlamaBridge.generate(
                     systemPrompt = sp.systemPrompt,
@@ -775,7 +841,8 @@ class MangaPipeline(
                         pairs = draftPairs,
                         targetLang = settings.targetLang,
                         style = settings.translationStyle,
-                        customStyleNote = settings.customStyleNote
+                        customStyleNote = settings.customStyleNote,
+                        registerTags = registerTags
                     )
                     val polishRaw = LlamaBridge.generate(
                         systemPrompt = polishPayload.systemPrompt,
@@ -795,19 +862,23 @@ class MangaPipeline(
                 }
             }
 
-            val chunkPairs = chunk.mapNotNull { item ->
-                val t = groupTranslations[item.bubble.id]?.trim().orEmpty()
-                if (t.isNotEmpty()) ContextPair(item.text, t) else null
+            if (settings.enableContextMemory) {
+                val chunkPairs = chunk.mapNotNull { item ->
+                    val t = groupTranslations[item.bubble.id]?.trim().orEmpty()
+                    if (isValidContextPair(item.text, t, item.confidence)) ContextPair(item.text, t) else null
+                }
+                rollingContext = (rollingContext + chunkPairs).takeLast(MAX_SERIES_CONTEXT)
             }
-            rollingContext = (rollingContext + chunkPairs).takeLast(MAX_SERIES_CONTEXT)
         }
 
         if (activeSessionId.get() != prepared.sessionId) return@withContext null
         val expandedRefined = SentenceMerger.expandTranslations(mergedGroups, groupTranslations)
-        if (llmUnits.isNotEmpty()) {
-            val newPairs = llmUnits.takeLast(MAX_SERIES_CONTEXT).mapNotNull { unit ->
+        if (mergedGroups.isNotEmpty() && settings.enableContextMemory) {
+            val newPairs = mergedGroups.takeLast(MAX_SERIES_CONTEXT).mapNotNull { group ->
+                val unit = group.proxyItem
+                val minConf = group.members.minOf { it.confidence }
                 val t = groupTranslations[unit.bubble.id]?.trim().orEmpty()
-                if (t.isNotEmpty()) ContextPair(unit.text, t) else null
+                if (isValidContextPair(unit.text, t, minConf)) ContextPair(unit.text, t) else null
             }
             appendSeriesContext(settings.activeSeriesId, newPairs)
         }
@@ -1067,7 +1138,8 @@ class MangaPipeline(
             return sourceText
         }
         val ctxLimit = if (prof.totalRamMB >= 5500L) 6 else 4
-        val ctx = getContextMemorySnapshot(settings.activeSeriesId).takeLast(ctxLimit)
+        val ctx = if (settings.enableContextMemory) getContextMemorySnapshot(settings.activeSeriesId).takeLast(ctxLimit) else emptyList()
+        val registerTags = resolveRegisterTags(settings)
         val sp = PromptAdapters.buildSingleRetryPrompt(
             adapterId = activeSpec.promptAdapterId,
             text = sourceText,
@@ -1076,7 +1148,9 @@ class MangaPipeline(
             style = settings.translationStyle,
             customStyleNote = settings.customStyleNote,
             glossary = settings.glossary.take(MAX_GLOSSARY_ITEMS),
-            previousContext = ctx
+            previousContext = ctx,
+            registerTags = registerTags,
+            useStyleAnchor = settings.useStyleAnchor
         )
         val raw = LlamaBridge.generate(
             systemPrompt = sp.systemPrompt,
@@ -1108,7 +1182,8 @@ class MangaPipeline(
             return sourceText
         }
         val ctxLimit = if (prof.totalRamMB >= 5500L) 6 else 4
-        val ctx = getContextMemorySnapshot(settings.activeSeriesId).takeLast(ctxLimit)
+        val ctx = if (settings.enableContextMemory) getContextMemorySnapshot(settings.activeSeriesId).takeLast(ctxLimit) else emptyList()
+        val registerTags = resolveRegisterTags(settings)
         val sp = PromptAdapters.buildSingleRetryPrompt(
             adapterId = activeSpec.promptAdapterId,
             text = sourceText,
@@ -1117,7 +1192,9 @@ class MangaPipeline(
             style = settings.translationStyle,
             customStyleNote = settings.customStyleNote,
             glossary = settings.glossary.take(MAX_GLOSSARY_ITEMS),
-            previousContext = ctx
+            previousContext = ctx,
+            registerTags = registerTags,
+            useStyleAnchor = settings.useStyleAnchor
         )
         val raw = LlamaBridge.generate(
             systemPrompt = sp.systemPrompt,
@@ -1149,13 +1226,15 @@ class MangaPipeline(
         if (!LlamaBridge.ensureLoaded(file, nCtx = dynamicCtx, nThreads = settings.llmThreads, nThreadsBatch = threadsBatch, idleUnloadMinutes = settings.idleUnloadMinutes)) {
             return draftTranslation
         }
+        val registerTags = resolveRegisterTags(settings)
         val sp = PromptAdapters.buildPolishSinglePrompt(
             adapterId = activeSpec.promptAdapterId,
             sourceText = sourceText,
             draftTranslation = draftTranslation,
             targetLang = settings.targetLang,
             style = settings.translationStyle,
-            customStyleNote = settings.customStyleNote
+            customStyleNote = settings.customStyleNote,
+            registerTags = registerTags
         )
         val raw = LlamaBridge.generate(
             systemPrompt = sp.systemPrompt,
@@ -1181,5 +1260,6 @@ class MangaPipeline(
         private const val KEY_SERIES_MAP = "series_pairs_json"
         private const val MAX_SERIES_CONTEXT = 8
         private const val MAX_GLOSSARY_ITEMS = 15
+        private const val MIN_CTX_OCR_CONF = 0.45f
     }
 }

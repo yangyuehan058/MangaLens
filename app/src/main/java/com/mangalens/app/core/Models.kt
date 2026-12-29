@@ -179,6 +179,43 @@ enum class TranslationStyle(
     )
 }
 
+enum class RegisterTag(
+    val label: String,
+    val directiveZh: String,
+    val directiveEn: String
+) {
+    FAITHFUL_ORIGINAL(
+        label = "贴合原作语感",
+        directiveZh = "严格贴合原文句长、停顿节奏与原有语气，不套用固定模板词或擅自加戏",
+        directiveEn = "stay strictly faithful to source sentence cadence, pauses, and tone without stock phrasing"
+    ),
+    KEEP_HONORIFICS(
+        label = "保留原称谓",
+        directiveZh = "保留原作称呼与敬称（如前辈/欧巴/哥/姐/君/桑/您）",
+        directiveEn = "preserve original honorifics and forms of address"
+    ),
+    POLITE_FORMAL(
+        label = "偏敬语/客气",
+        directiveZh = "对话优先保留敬语、客气与尊卑距离（如您/请）",
+        directiveEn = "use polite, respectful register and formal distance"
+    ),
+    CASUAL_PLAIN(
+        label = "熟人平语",
+        directiveZh = "熟人直白口语，不端着、不刻意客套",
+        directiveEn = "use relaxed, direct casual speech among peers"
+    ),
+    RESTRAINED_COOL(
+        label = "冷淡克制",
+        directiveZh = "台词简短克制，克制感叹号与多余语气词",
+        directiveEn = "keep lines terse, cool, and restrained without extra exclamations or particles"
+    ),
+    DIRECT_INTENSE(
+        label = "直白张力不弱化",
+        directiveZh = "直白保留原文的情绪强度、喘息停顿与冲突张力，不弱化改写",
+        directiveEn = "preserve raw emotional intensity, pauses, and tension directly without softening"
+    )
+}
+
 data class ContextPair(
     val source: String,
     val target: String
@@ -291,7 +328,10 @@ data class SeriesProfile(
     val name: String,
     val comicMode: ComicMode = ComicMode.WEBTOON_KR,
     val translationStyle: TranslationStyle = TranslationStyle.MANHWA_DRAMA,
+    val registerTags: List<String> = emptyList(),
     val roleToneNote: String = "",
+    val enableContextMemory: Boolean = true,
+    val useStyleAnchor: Boolean = false,
     val glossary: List<GlossaryEntry> = emptyList()
 )
 

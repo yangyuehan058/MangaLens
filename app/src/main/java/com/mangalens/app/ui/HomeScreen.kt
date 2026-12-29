@@ -30,11 +30,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Memory
-import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Stop
@@ -107,6 +108,8 @@ fun HomeScreen(
     activeModel: ModelSpec?,
     dualFastModel: ModelSpec? = null,
     dualRefinedModel: ModelSpec? = null,
+    contextCount: Int = 0,
+    isNmtOnly: Boolean = false,
     isServiceRunning: Boolean,
     hasOverlayPermission: Boolean,
     onRequestOverlayPermission: () -> Unit,
@@ -120,7 +123,8 @@ fun HomeScreen(
     onChangeSourceLang: (Lang) -> Unit,
     onChangeTargetLang: (Lang) -> Unit,
     onGoModelHub: () -> Unit,
-    onGoTestPage: () -> Unit
+    onGoTestPage: () -> Unit,
+    onGoSettings: () -> Unit = {}
 ) {
     val cs = MaterialTheme.colorScheme
     val ty = MaterialTheme.typography
@@ -300,12 +304,47 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "${settings.activeSeriesProfile.name} · ${settings.translationStyle.shortName} · ${activeModel?.displayName ?: "未安装模型"}",
+                        text = "${settings.translationStyle.shortName} · ${activeModel?.displayName ?: "未安装模型"}",
                         style = ty.bodySmall,
                         color = cs.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            Surface(
+                onClick = onGoSettings,
+                shape = CircleShape,
+                color = cs.surfaceContainer
+            ) {
+                val memText = when {
+                    !settings.enableContextMemory -> "记忆已关"
+                    isNmtOnly -> "极速不用记忆"
+                    else -> "记忆 $contextCount/8"
+                }
+                val tagPart = if (settings.registerTags.isNotEmpty()) " · 标签${settings.registerTags.size}" else ""
+                Row(
+                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "当前作品：${settings.activeSeriesProfile.name}$tagPart · $memText",
+                        style = ty.labelSmall,
+                        color = cs.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Icon(
+                        Icons.Outlined.ChevronRight,
+                        contentDescription = "编辑作品卡片",
+                        tint = cs.onSurfaceVariant,
+                        modifier = Modifier.size(14.dp)
                     )
                 }
             }

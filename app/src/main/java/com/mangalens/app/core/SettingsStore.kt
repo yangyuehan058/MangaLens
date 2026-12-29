@@ -13,7 +13,10 @@ data class AppSettings(
     val sourceLang: Lang = Lang.AUTO,
     val targetLang: Lang = Lang.ZH_HANS,
     val translationStyle: TranslationStyle = TranslationStyle.MANHWA_DRAMA,
+    val registerTags: List<String> = emptyList(),
     val customStyleNote: String = "",
+    val enableContextMemory: Boolean = true,
+    val useStyleAnchor: Boolean = false,
     val temperature: Float = 0.22f,
     val layoutStyle: LayoutStyle = LayoutStyle.AUTO,
     val freeTextStyle: FreeTextStyle = FreeTextStyle.FROSTED_PILL,
@@ -126,7 +129,10 @@ class SettingsStore(context: Context) {
             sourceLang = src,
             targetLang = tgt,
             translationStyle = activeProfile.translationStyle,
+            registerTags = activeProfile.registerTags,
             customStyleNote = activeProfile.roleToneNote,
+            enableContextMemory = activeProfile.enableContextMemory,
+            useStyleAnchor = activeProfile.useStyleAnchor,
             temperature = prefs.getFloat("llm_temp", 0.22f).coerceIn(0f, 0.7f),
             layoutStyle = layout,
             freeTextStyle = freeTextStyle,
@@ -156,13 +162,16 @@ class SettingsStore(context: Context) {
 
     fun update(transform: (AppSettings) -> AppSettings) {
         val rawNext = transform(_state.value)
-        // Keep active SeriesProfile mirrored with comicMode / translationStyle / customStyleNote / glossary
+        // Keep active SeriesProfile mirrored with per-book settings
         val syncedProfiles = rawNext.seriesProfiles.map { p ->
             if (p.id == rawNext.activeSeriesId) {
                 p.copy(
                     comicMode = rawNext.comicMode,
                     translationStyle = rawNext.translationStyle,
+                    registerTags = rawNext.registerTags,
                     roleToneNote = rawNext.customStyleNote,
+                    enableContextMemory = rawNext.enableContextMemory,
+                    useStyleAnchor = rawNext.useStyleAnchor,
                     glossary = rawNext.glossary
                 )
             } else p
@@ -216,7 +225,10 @@ class SettingsStore(context: Context) {
                 activeSeriesId = target.id,
                 comicMode = target.comicMode,
                 translationStyle = target.translationStyle,
+                registerTags = target.registerTags,
                 customStyleNote = target.roleToneNote,
+                enableContextMemory = target.enableContextMemory,
+                useStyleAnchor = target.useStyleAnchor,
                 glossary = target.glossary,
                 sourceLang = nextSrc
             )
@@ -232,14 +244,20 @@ class SettingsStore(context: Context) {
             name = trimmed.take(24),
             comicMode = cur.comicMode,
             translationStyle = cur.translationStyle,
+            registerTags = emptyList(),
             roleToneNote = "",
+            enableContextMemory = true,
+            useStyleAnchor = false,
             glossary = emptyList()
         )
         persist(
             cur.copy(
                 activeSeriesId = profile.id,
                 seriesProfiles = cur.seriesProfiles + profile,
+                registerTags = emptyList(),
                 customStyleNote = "",
+                enableContextMemory = true,
+                useStyleAnchor = false,
                 glossary = emptyList()
             )
         )
@@ -257,7 +275,10 @@ class SettingsStore(context: Context) {
                 activeSeriesId = fallback.id,
                 comicMode = fallback.comicMode,
                 translationStyle = fallback.translationStyle,
+                registerTags = fallback.registerTags,
                 customStyleNote = fallback.roleToneNote,
+                enableContextMemory = fallback.enableContextMemory,
+                useStyleAnchor = fallback.useStyleAnchor,
                 glossary = fallback.glossary
             )
         )
