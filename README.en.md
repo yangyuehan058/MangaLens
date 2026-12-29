@@ -15,24 +15,24 @@
 
 <p align="center">
   <img alt="Platform" src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-26446E" />
-  <img alt="Version" src="https://img.shields.io/badge/version-v0.6.1--alpha-D96B43" />
+  <img alt="Version" src="https://img.shields.io/badge/version-v0.6.8--alpha-D96B43" />
   <img alt="Runtime" src="https://img.shields.io/badge/runtime-llama.cpp%20%2B%20ONNX%20Runtime-385A8A" />
   <img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-2A6F4E" />
 </p>
 
 <p align="center">
-  <a href="https://github.com/yangyuehan058/MangaLens/releases/latest"><strong>⬇️ Download APK from Releases (v0.6.1-alpha, 76.7 MB · arm64)</strong></a>
+  <a href="https://github.com/yangyuehan058/MangaLens/releases/latest"><strong>⬇️ Download APK from Releases (v0.6.8-alpha, 76.7 MB · arm64)</strong></a>
 </p>
 
 ---
 
 ## Download & Install
 
-Head to **[GitHub Releases](https://github.com/yangyuehan058/MangaLens/releases/tag/v0.6.1-alpha)** and download **`MangaLens-v0.6.1-alpha-arm64.apk`** (includes bubble detection and base multilingual/KO/EN OCR; lean `arm64-v8a` build for Android 8.0+; use a `debug` build or `v0.4.1-alpha` if running on an `x86_64` emulator).
+Head to **[GitHub Releases](https://github.com/yangyuehan058/MangaLens/releases/tag/v0.6.8-alpha)** and download **`MangaLens-v0.6.8-alpha-arm64.apk`** (includes bubble detection and base multilingual/KO/EN OCR; lean `arm64-v8a` build for Android 8.0+; use a `debug` build or `v0.4.1-alpha` if running on an `x86_64` emulator).
 
-After installing, open the **Models** tab in the app to download a translation package matching your device RAM (`OPUS-MT` fast offline pack, `Hy-MT3 1.8B Q4_K_M / Q8_0`, `EXAONE 4.0 1.2B`, `Qwen3 0.6B`), or import a local `.gguf` file.
+After installing, open the **Models** tab (split into **Translation (13)** and **OCR (8)** directories) to download models matching your device RAM (`OPUS-MT` fast pack, `Hy-MT3 1.8B / 7B`, `TranslateGemma 4B`, `Qwen3 0.6B / 4B`, `EXAONE 4.0 1.2B`, `Sakura / GalTransl` JP→ZH packs, plus `PP-OCRv6` / `PP-OCRv6_manga` OCR packs), or import a local `.gguf` file.
 
-> Note: The `v0.6.1-alpha` preview APK is signed with a debug keystore for convenient sideload testing.
+> Note: The `v0.6.8-alpha` preview APK is signed with a debug keystore for convenient sideload testing.
 
 ## Features
 
@@ -50,12 +50,13 @@ After installing, open the **Models** tab in the app to download a translation p
   - Multi-variant dynamic `llama.cpp` CPU backends (all 7 Android variants with runtime ISA scoring for `dotprod` / `i8mm` / ARMv9).
   - Bundled offline `OPUS-MT INT8 ONNX` fast engine (1–2s draft pass) plus **Dual-Track Parallel Mode**: renders fast drafts immediately while refining from OCR source text with a local GGUF model in the background, toggleable with zero wait via the side pill.
   - Fixed single-model fallback & Japanese over-merging, aligned `Hy-MT3` official terminology/context phrasing, persisted per-series context memory with visible UI preview & telemetry counts.
-- **Pixel-Fitted Bubble Masking & Mochi Liquid-Glass UI (`v0.6.1-alpha`)**:
-  - New `BubbleMasker` engine flood-fills each bubble interior strictly inside dark comic outlines, erases trapped glyph holes, protects original outlines/tails via erosion, centers text in a tail-stripped safe box, and corrects OEM overlay origin offsets.
-  - Full Mochi / iOS 26 UI overhaul with continuous-curvature squircle corners, superellipse icon tiles, `#F2F2F7` light & OLED `#000000` dark themes, Android 12+ live GPU backdrop blur + Android 13+ AGSL Fresnel liquid-glass rim lighting (with in-app toggles & smooth legacy fallback).
-  - Includes a collapsing frosted compact top bar, liquid-glass floating capsule nav bar, and matching dark glass floating orb, anchored pop-out menu, and bubble inspector card.
+- **Contour-Aware Typesetting & Mochi Liquid-Glass UI (`v0.6.1 – v0.6.8-alpha`)**:
+  - `BubbleMasker` strips tails on both vertical and horizontal axes, extracts a 12-band horizontal contour profile (`shapeProfile`), and anchors oversized masks back to the original text box; horizontal lines wrap with contour-aware balancing & CJK kinsoku rules, while vertical CJK improves round-bubble detection, balanced columns, and punctuation nudging.
+  - 3-layer faithfulness-first prompts (`Faithfulness → Style → Detected Source Nuance`) with universal presets (default `Natural`), automatic `PromptTier` scaling (`≤2B / 4B / 7B+`), dynamic per-chunk glossary matching, and simplified **Glossary & Memory** settings (`Global` default, optional book-split sheet, toggleable/per-line deletable context memory, collapsed advanced tone tuning).
+  - Model Hub splits into **Translation (13)** and **OCR (8)** tabs with tier/language filters and live per-language active OCR routing badges (`PP-OCRv6_manga v0.3`, `PP-OCRv6 Small / Medium`, keeping builtin `PP-OCRv5 Korean` for Hangul).
+  - Full Mochi / iOS 26 UI overhaul with continuous-curvature squircle corners, `#F2F2F7` light & OLED `#000000` dark themes, Android 12+ live GPU backdrop blur + Android 13+ AGSL Fresnel liquid-glass rim lighting.
 - **Style Control**:
-  - Supports `Hy-MT3` style-control prompting with 6 presets (Natural, Manhwa Drama, Romance, Action, Humor, Fantasy) and adjustable sampling temperature (`0.0` / `0.22` / `0.42`).
+  - Supports `Hy-MT3` style-control prompting with 6 universal presets (Natural, Intense Drama, Romance, Action, Humor, Fantasy) and adjustable sampling temperature (`0.0` / `0.22` / `0.42`).
 - **Open Model Hub & Switchable Mirrors (CN-Friendly)**:
   - Automatically profiles device RAM, free storage, and CPU ABI (`arm64-v8a` / `x86_64`) to badge each model accordingly.
   - **Every downloadable model** (`Hy-MT3 1.8B`, `HY-MT1.5 1.8B`, `EXAONE 4.0 1.2B`, `Qwen3 0.6B`, and Latin `PP-OCRv5`) provides 3 verified routes: **ModelScope (CN Direct) / HF-Mirror / HuggingFace Official**, with an in-app route switcher, latency probe, resumable downloads, and full SHA-256 verification.
@@ -172,7 +173,7 @@ MangaLens/
 
 ## Status & Known Limitations
 
-- Current version: `v0.5.1-alpha` (`minSdk 26`, lean `arm64-v8a` release APK), verified on Android 15 emulator and sideloaded physical device testing.
+- Current version: `v0.6.8-alpha` (`minSdk 26`, lean `arm64-v8a` release APK), verified on Android 15 emulator and sideloaded physical device testing.
 - Reader apps protected with `FLAG_SECURE` block screen capture at the OS level.
 - MangaLens is a purely local translation utility and includes no cloud backend or copyrighted comic content.
 

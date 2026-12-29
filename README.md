@@ -15,24 +15,24 @@
 
 <p align="center">
   <img alt="Platform" src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-26446E" />
-  <img alt="Version" src="https://img.shields.io/badge/version-v0.6.1--alpha-D96B43" />
+  <img alt="Version" src="https://img.shields.io/badge/version-v0.6.8--alpha-D96B43" />
   <img alt="Runtime" src="https://img.shields.io/badge/runtime-llama.cpp%20%2B%20ONNX%20Runtime-385A8A" />
   <img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-2A6F4E" />
 </p>
 
 <p align="center">
-  <a href="https://github.com/yangyuehan058/MangaLens/releases/latest"><strong>⬇️ 前往 Releases 下载 APK 安装包（v0.6.1-alpha，76.7 MB · 纯 arm64）</strong></a>
+  <a href="https://github.com/yangyuehan058/MangaLens/releases/latest"><strong>⬇️ 前往 Releases 下载 APK 安装包（v0.6.8-alpha，76.7 MB · 纯 arm64）</strong></a>
 </p>
 
 ---
 
 ## 下载与安装
 
-前往 **[GitHub Releases](https://github.com/yangyuehan058/MangaLens/releases/tag/v0.6.1-alpha)** 下载 **`MangaLens-v0.6.1-alpha-arm64.apk`**（已内置气泡检测与多语/韩/英基础 OCR，纯 `arm64-v8a` 瘦身包，Android 8.0+；如需在 `x86_64` 模拟器运行请使用 `debug` 构建或 `v0.4.1-alpha` 通用包）。
+前往 **[GitHub Releases](https://github.com/yangyuehan058/MangaLens/releases/tag/v0.6.8-alpha)** 下载 **`MangaLens-v0.6.8-alpha-arm64.apk`**（已内置气泡检测与多语/韩/英基础 OCR，纯 `arm64-v8a` 瘦身包，Android 8.0+；如需在 `x86_64` 模拟器运行请使用 `debug` 构建或 `v0.4.1-alpha` 通用包）。
 
-安装后进入应用内 **「模型」** 页即可按手机内存选择并下载翻译小模型（如 `OPUS-MT` 极速离线包、`Hy-MT3 1.8B Q4_K_M / Q8_0`、`EXAONE 4.0 1.2B`、`Qwen3 0.6B`），或直接导入本地 `.gguf` 权重。
+安装后进入应用内 **「模型」** 页（并排分为「翻译模型 (13)」与「OCR 识别 (8)」）即可按手机内存选择并下载翻译小模型（覆盖 `OPUS-MT` 极速包、`Hy-MT3 1.8B / 7B`、`TranslateGemma 4B`、`Qwen3 0.6B / 4B`、`EXAONE 4.0 1.2B`、`Sakura / GalTransl` 日漫专精等），以及 `PP-OCRv6` / `PP-OCRv6_manga` 新一代识别包，或直接导入本地 `.gguf` 权重。
 
-> 注：当前 `v0.6.1-alpha` 预览包使用 debug keystore 签名，仅用于个人侧载体验。
+> 注：当前 `v0.6.8-alpha` 预览包使用 debug keystore 签名，仅用于个人侧载体验。
 
 ## 核心特性
 
@@ -50,12 +50,13 @@
   - 集成多架构动态 CPU 后端（`llama.cpp` 全部 7 档 Android 变体自动评分选择，充分利用 `dotprod` / `i8mm` / ARMv9 指令集）。
   - 新增纯离线 `OPUS-MT INT8 ONNX` 极速直译引擎（1–2 秒出粗译），并支持 **双轨并行模式**：前台先出极速粗译，后台基于 OCR 原文同步跑 GGUF 精译，侧边胶囊一键零等待切换。
   - 修复单模型默认回退与日文误合句问题，对齐 `Hy-MT3` 官方术语/上文模板，跨页语境记忆持久化至本地且在「偏好」页与「实测」页可视可查。
-- **像素级气泡贴合 & Mochi 液态玻璃 UI（`v0.6.1-alpha`）**：
-  - 新增 `BubbleMasker` 气泡内轮廓遮罩引擎（沿漫画黑框内填充 + 孔洞消除 + 内缩保护描边 + 去尾视觉居中），保留原图锯齿/云朵/尖尾边框且不露四角原文，自动校准 ROM 窗口原点偏移。
-  - 全界面升级为连续曲率圆角 / 超椭圆图标瓷贴、`#F2F2F7` 分组浅色与 OLED `#000000` 纯黑深色主题；Android 12+ 支持实时 GPU 模糊与 Android 13+ AGSL 菲涅尔液态玻璃边缘光影（内置「液态玻璃材质」与「纯黑画布」开关，低版本平滑降级）。
-  - 配备滚动折叠毛玻璃顶栏、液态玻璃悬浮胶囊底栏，以及同风格的暗色高光悬浮球、球旁弹出菜单与气泡编辑卡。
+- **像素级气泡贴合、轮廓排字 & Mochi 液态玻璃 UI（`v0.6.1 – v0.6.8-alpha`）**：
+  - `BubbleMasker` 支持上下/左右双向去尾巴、孔洞消除与 12 段水平轮廓提取（`shapeProfile`），遇到大框小字自动锚定原文字框中心；横排按每行实际气泡宽度轮廓均衡换行与禁则处理，竖排优化偏圆气泡判定、多列均匀分字与 `，。、` 右上偏移。
+  - 提示词重构为三层优先级（`忠实原意 → 表达风格 → 按识别语种细化`），全语种通用预设（默认`日常口语`），按模型体量（`≤2B / 4B / 7B+`）自动切换详略与动态词条匹配；偏好页简化为「译名与记忆」（默认`全局通用`，可选 `+ 分书管理` 弹窗与单条连读记忆 `×` 删除）。
+  - 模型中心并排划分为 **`翻译模型 (13)` | `OCR 识别 (8)`**，支持算力档位/语种筛选，实时显示各语种当前生效的 OCR 包（含 `PP-OCRv6_manga v0.3`、`PP-OCRv6 Small / Medium`，韩语保持内置 `PP-OCRv5 Korean`）。
+  - 全界面升级为连续曲率圆角 / 超椭圆图标瓷贴、`#F2F2F7` 分组浅色与 OLED `#000000` 纯黑深色主题；Android 12+ 支持实时 GPU 模糊与 Android 13+ AGSL 菲涅尔液态玻璃边缘光影。
 - **文风控制与上下文记忆**：
-  - 适配腾讯混元 `Hy-MT3` 官方【风格控制】模板，内置 6 种预设（日常口语、韩漫张力、恋爱细腻、热血战斗、搞笑吐槽、奇幻古风），并支持采样温度调节（`0.0` / `0.22` / `0.42`）。
+  - 适配腾讯混元 `Hy-MT3` 官方【风格控制】模板，内置 6 种全语种通用预设（日常口语、直白张力、恋爱细腻、热血战斗、搞笑吐槽、奇幻古风），并支持采样温度调节（`0.0` / `0.22` / `0.42`）。
 - **开放模型中心 & 多线路国内直连**：
   - 启动自动检测设备内存、可用存储与 CPU 架构（`arm64-v8a` / `x86_64`），为每个模型自动标注适配状态。
   - **所有可下载模型**（`Hy-MT3 1.8B`、`HY-MT1.5 1.8B`、`EXAONE 4.0 1.2B`、`Qwen3 0.6B` 与法/西语 `PP-OCRv5`）均提供 **ModelScope 魔搭国内直连 / HF-Mirror 国内镜像 / HuggingFace 官方** 三线源，支持手动切换线路、一键测延迟、断点续传与全量 SHA-256 校验。
@@ -172,7 +173,7 @@ MangaLens/
 
 ## 当前状态与已知限制
 
-- 当前版本：`v0.5.1-alpha`（`minSdk 26`，正式包纯 `arm64-v8a`，已在 Android 15 模拟器及真机侧载验证）。
+- 当前版本：`v0.6.8-alpha`（`minSdk 26`，正式包纯 `arm64-v8a`，已在 Android 15 模拟器及真机侧载验证）。
 - 受 `FLAG_SECURE` 保护的阅读器界面会被系统限制截屏，无法抓取画面。
 - 本项目为本地端侧工具，不含任何云端 API 后端或漫画版权内容。
 
