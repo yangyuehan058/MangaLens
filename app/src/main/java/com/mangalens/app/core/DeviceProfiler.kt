@@ -44,8 +44,10 @@ object DeviceProfiler {
         if (model.category != "translation_llm" || model.engine == "onnx_nmt") {
             return if (profile.totalRamMB >= model.recommendedRamMB) FitLevel.RECOMMENDED else FitLevel.SMOOTH
         }
+        val isFlagshipRam = profile.totalRamMB >= 11500L
         return when {
-            profile.totalRamMB >= model.recommendedRamMB && model.id == "tx-hymt3-1.8b-q4km" -> FitLevel.RECOMMENDED
+            model.id == "tx-hymt3-1.8b-q4km" && profile.totalRamMB >= model.recommendedRamMB -> FitLevel.RECOMMENDED
+            isFlagshipRam && (model.id == "tx-translategemma-4b-q4km" || model.id == "tx-qwen3-4b-q4km") -> FitLevel.RECOMMENDED
             profile.totalRamMB >= model.recommendedRamMB -> FitLevel.SMOOTH
             profile.totalRamMB >= model.minRamMB - 512 -> FitLevel.TIGHT
             else -> FitLevel.NOT_RECOMMENDED

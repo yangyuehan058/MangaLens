@@ -359,6 +359,7 @@ class MainActivity : ComponentActivity() {
                                                 val adapter = when {
                                                     name.contains("qwen", ignoreCase = true) -> "qwen3_v1"
                                                     name.contains("sakura", ignoreCase = true) -> "sakura_v1"
+                                                    name.contains("gemma", ignoreCase = true) -> "gemma_translate_v1"
                                                     name.contains("exaone", ignoreCase = true) -> "exaone_v1"
                                                     else -> "hymt3_v1"
                                                 }

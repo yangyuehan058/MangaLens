@@ -129,6 +129,10 @@ object PromptAdapters {
                 bodyText, isSingle, style, customStyleNote,
                 glossary, previousContext, registerTags, useStyleAnchor, effectiveSourceLang
             )
+            "gemma_translate_v1" -> buildGemmaTranslatePrompt(
+                bodyText, isSingle, sourceLang, targetLang, style, customStyleNote,
+                glossary, previousContext, isZhTarget, registerTags, useStyleAnchor, effectiveSourceLang
+            )
             else -> buildHyMt3Prompt(
                 adapterId, bodyText, isSingle, sourceLang, targetLang, style, customStyleNote,
                 glossary, previousContext, isZhTarget, registerTags, useStyleAnchor, effectiveSourceLang
@@ -341,6 +345,43 @@ object PromptAdapters {
         return wrapByAdapter("qwen3_v1", user)
     }
 
+    private fun buildGemmaTranslatePrompt(
+        bodyText: String,
+        isSingle: Boolean,
+        sourceLang: Lang,
+        targetLang: Lang,
+        style: TranslationStyle,
+        customStyleNote: String,
+        glossary: List<GlossaryEntry>,
+        previousContext: List<ContextPair>,
+        isZhTarget: Boolean,
+        registerTags: List<RegisterTag>,
+        useStyleAnchor: Boolean,
+        effectiveSourceLang: Lang
+    ): PromptPayload {
+        val srcLabel = if (sourceLang == Lang.AUTO) "auto-detected" else "${sourceLang.englishName} (${sourceLang.code})"
+        val tgtLabel = "${targetLang.englishName} (${targetLang.code})"
+        val layers = composeLayeredInstructions(effectiveSourceLang, style, registerTags, customStyleNote, useStyleAnchor, isZhTarget)
+        val user = buildString {
+            appendLine("You are a professional $srcLabel to $tgtLabel comic translator. Produce only the ${targetLang.englishName} translation without commentary.")
+            if (glossary.isNotEmpty()) {
+                appendLine("Glossary: " + glossary.take(15).joinToString("; ") { "${it.source} -> ${it.target}" })
+            }
+            if (previousContext.isNotEmpty()) {
+                appendLine("Previous lines (reference only, do not translate):")
+                previousContext.takeLast(6).forEach { appendLine("${it.source} -> ${it.target}") }
+            }
+            appendLine(layers)
+            if (isSingle) {
+                appendLine("Translate into ${targetLang.englishName}:")
+            } else {
+                appendLine("Translate each line into ${targetLang.englishName} keeping every [id] prefix exactly:")
+            }
+            append(bodyText)
+        }
+        return wrapByAdapter("gemma_translate_v1", user)
+    }
+
     private fun buildSakuraPrompt(
         bodyText: String,
         isSingle: Boolean,
@@ -404,6 +445,24 @@ object PromptAdapters {
                     "<|im_start|>user\n$userPrompt<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n" to false
                 },
                 stopWords = arrayOf("<|im_end|>", "<|endoftext|>")
+            )
+            "sakura_v1" -> PromptPayload(
+                systemPrompt = "",
+                userPrompt = userPrompt,
+                // Official Sakura-1.5B-Qwen2.5-v1.0 ChatML prompt structure with required system role
+                rawBuilder = { _ ->
+                    "<|im_start|>system\n你是一个轻小说翻译模型，可以流畅通顺地以日本轻小说的风格将日文翻译成简体中文，并联系上下文正确使用人称代词，不擅自添加原文中没有的代词。<|im_end|>\n<|im_start|>user\n$userPrompt<|im_end|>\n<|im_start|>assistant\n" to false
+                },
+                stopWords = arrayOf("<|im_end|>", "<|endoftext|>")
+            )
+            "gemma_translate_v1" -> PromptPayload(
+                systemPrompt = "",
+                userPrompt = userPrompt,
+                // TranslateGemma (Gemma 3) supports user/model turns only (no system role)
+                rawBuilder = { _ ->
+                    "<start_of_turn>user\n$userPrompt<end_of_turn>\n<start_of_turn>model\n" to false
+                },
+                stopWords = arrayOf("<end_of_turn>", "<eos>", "<start_of_turn>")
             )
             "exaone_v1" -> PromptPayload(
                 systemPrompt = "",

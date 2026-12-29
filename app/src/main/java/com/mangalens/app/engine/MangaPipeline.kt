@@ -185,6 +185,18 @@ class MangaPipeline(
         if (settings.temperature <= 0.01f) 0f
         else maxOf(settings.temperature, settings.translationStyle.minDynamicTemp)
 
+    private fun effectiveTempForModel(settings: AppSettings, adapterId: String): Float {
+        val base = effectiveTemp(settings)
+        // Sakura-1.5B is officially tuned for low temperature (~0.1) to prevent hallucination
+        return if (adapterId == "sakura_v1") base.coerceAtMost(0.15f) else base
+    }
+
+    private fun computeDynamicCtx(totalRamMB: Long, modelSizeBytes: Long): Pair<Int, Int> = when {
+        modelSizeBytes >= 4_000_000_000L -> 1024 to 4 // 7B tier: lean KV cache
+        modelSizeBytes >= 2_000_000_000L -> (if (totalRamMB >= 7500L) 1280 else 1024) to 4 // 4B tier
+        else -> (if (totalRamMB >= 5500L) 1536 else 1024) to (if (totalRamMB >= 5500L) 6 else 4)
+    }
+
     suspend fun translatePage(
         bitmap: Bitmap,
         settings: AppSettings,
@@ -349,7 +361,7 @@ class MangaPipeline(
         var usedContextCount = 0
         var usedGlossaryCount = 0
         val deviceProfile = DeviceProfiler.inspect(context)
-        val dynamicCtx = if (deviceProfile.totalRamMB >= 5500L) 1536 else 1024
+        val (dynamicCtx, ctxLimitForModel) = computeDynamicCtx(deviceProfile.totalRamMB, activeSpec?.sizeBytes ?: 0L)
         val threadsBatch = deviceProfile.cpuCores.coerceIn(4, 8)
 
         fun recordGenStats() {
@@ -441,8 +453,13 @@ class MangaPipeline(
                 warning = "极速包当前支持 日/韩/英→简繁中 与 日/韩→英；其他语种请切回 Hy-MT3 / Qwen3"
             }
         } else {
+            if (activeSpec.promptAdapterId == "sakura_v1" &&
+                detectedScriptHint != Lang.JA && detectedScriptHint != Lang.AUTO
+            ) {
+                warning = "Sakura 仅专精日→中；当前识别为${detectedScriptHint.chineseName}，建议切回 Hy-MT3 / TranslateGemma / Qwen3"
+            }
             onProgress?.invoke("3/3 加载 ${activeSpec.displayName}…")
-            val ctxLimit = if (dynamicCtx >= 1536) 6 else 4
+            val ctxLimit = ctxLimitForModel
             val loaded = LlamaBridge.ensureLoaded(
                 modelFile = modelFile!!,
                 nCtx = dynamicCtx,
@@ -458,8 +475,9 @@ class MangaPipeline(
                 llmUnits.forEach { groupTranslations[it.bubble.id] = it.text }
             } else {
                 val totalChars = llmUnits.sumOf { it.text.length }
-                val chunks = if (llmUnits.size >= 5 || totalChars >= 120) {
-                    llmUnits.chunked(4)
+                val chunkMax = if (activeSpec.sizeBytes >= 4_000_000_000L) 3 else 4
+                val chunks = if (llmUnits.size > chunkMax || totalChars >= 120) {
+                    llmUnits.chunked(chunkMax)
                 } else {
                     listOf(llmUnits)
                 }
@@ -469,7 +487,7 @@ class MangaPipeline(
                     getContextMemorySnapshot(settings.activeSeriesId)
                 } else emptyList()
                 val promptLang = if (settings.sourceLang == Lang.AUTO) Lang.AUTO else settings.sourceLang
-                val runTemp = effectiveTemp(settings)
+                val runTemp = effectiveTempForModel(settings, activeSpec.promptAdapterId)
                 val promptGlossary = settings.glossary.take(MAX_GLOSSARY_ITEMS)
 
                 for ((ci, chunk) in chunks.withIndex()) {
@@ -727,9 +745,8 @@ class MangaPipeline(
         val mergedCount = mergedGroups.count { it.isMerged }
 
         val deviceProfile = DeviceProfiler.inspect(context)
-        val dynamicCtx = if (deviceProfile.totalRamMB >= 5500L) 1536 else 1024
+        val (dynamicCtx, ctxLimit) = computeDynamicCtx(deviceProfile.totalRamMB, refinedSpec.sizeBytes)
         val threadsBatch = deviceProfile.cpuCores.coerceIn(4, 8)
-        val ctxLimit = if (dynamicCtx >= 1536) 6 else 4
 
         onProgress?.invoke("后台加载 ${refinedSpec.displayName}…")
         val loaded = LlamaBridge.ensureLoaded(
@@ -764,12 +781,13 @@ class MangaPipeline(
         val registerTags = resolveRegisterTags(settings)
         val groupTranslations = LinkedHashMap<Int, String>()
         val totalChars = llmUnits.sumOf { it.text.length }
-        val chunks = if (llmUnits.size >= 5 || totalChars >= 120) llmUnits.chunked(4) else listOf(llmUnits)
+        val chunkMax = if (refinedSpec.sizeBytes >= 4_000_000_000L) 3 else 4
+        val chunks = if (llmUnits.size > chunkMax || totalChars >= 120) llmUnits.chunked(chunkMax) else listOf(llmUnits)
         var rollingContext = if (settings.enableContextMemory) {
             getContextMemorySnapshot(settings.activeSeriesId)
         } else emptyList()
         val promptLang = if (settings.sourceLang == Lang.AUTO) Lang.AUTO else settings.sourceLang
-        val runTemp = effectiveTemp(settings)
+        val runTemp = effectiveTempForModel(settings, refinedSpec.promptAdapterId)
         val promptGlossary = settings.glossary.take(MAX_GLOSSARY_ITEMS)
 
         for ((ci, chunk) in chunks.withIndex()) {
@@ -1150,12 +1168,11 @@ class MangaPipeline(
         }
         val file = modelRegistry.getInstalledModelFile(activeSpec) ?: return sourceText
         val prof = DeviceProfiler.inspect(context)
-        val dynamicCtx = if (prof.totalRamMB >= 5500L) 1536 else 1024
+        val (dynamicCtx, ctxLimit) = computeDynamicCtx(prof.totalRamMB, activeSpec.sizeBytes)
         val threadsBatch = prof.cpuCores.coerceIn(4, 8)
         if (!LlamaBridge.ensureLoaded(file, nCtx = dynamicCtx, nThreads = settings.llmThreads, nThreadsBatch = threadsBatch, idleUnloadMinutes = settings.idleUnloadMinutes)) {
             return sourceText
         }
-        val ctxLimit = if (prof.totalRamMB >= 5500L) 6 else 4
         val ctx = if (settings.enableContextMemory) getContextMemorySnapshot(settings.activeSeriesId).takeLast(ctxLimit) else emptyList()
         val registerTags = resolveRegisterTags(settings)
         val effLang = if (settings.sourceLang == Lang.AUTO) detectDominantLang(sourceText) else settings.sourceLang
@@ -1177,7 +1194,7 @@ class MangaPipeline(
             userPrompt = sp.userPrompt,
             rawPromptBuilder = sp.rawBuilder,
             maxTokens = (sourceText.length * 3 + 48).coerceIn(48, 240),
-            temperature = effectiveTemp(settings),
+            temperature = effectiveTempForModel(settings, activeSpec.promptAdapterId),
             stopWords = sp.stopWords,
             idleUnloadMinutes = settings.idleUnloadMinutes
         )
@@ -1196,12 +1213,11 @@ class MangaPipeline(
             ?: return sourceText
         val file = modelRegistry.getInstalledModelFile(activeSpec) ?: return sourceText
         val prof = DeviceProfiler.inspect(context)
-        val dynamicCtx = if (prof.totalRamMB >= 5500L) 1536 else 1024
+        val (dynamicCtx, ctxLimit) = computeDynamicCtx(prof.totalRamMB, activeSpec.sizeBytes)
         val threadsBatch = prof.cpuCores.coerceIn(4, 8)
         if (!LlamaBridge.ensureLoaded(file, nCtx = dynamicCtx, nThreads = settings.llmThreads, nThreadsBatch = threadsBatch, idleUnloadMinutes = settings.idleUnloadMinutes)) {
             return sourceText
         }
-        val ctxLimit = if (prof.totalRamMB >= 5500L) 6 else 4
         val ctx = if (settings.enableContextMemory) getContextMemorySnapshot(settings.activeSeriesId).takeLast(ctxLimit) else emptyList()
         val registerTags = resolveRegisterTags(settings)
         val effLang = if (settings.sourceLang == Lang.AUTO) detectDominantLang(sourceText) else settings.sourceLang
@@ -1223,7 +1239,7 @@ class MangaPipeline(
             userPrompt = sp.userPrompt,
             rawPromptBuilder = sp.rawBuilder,
             maxTokens = (sourceText.length * 3 + 48).coerceIn(48, 240),
-            temperature = effectiveTemp(settings),
+            temperature = effectiveTempForModel(settings, activeSpec.promptAdapterId),
             stopWords = sp.stopWords,
             idleUnloadMinutes = settings.idleUnloadMinutes
         )
@@ -1243,7 +1259,7 @@ class MangaPipeline(
             ?: return draftTranslation
         val file = modelRegistry.getInstalledModelFile(activeSpec) ?: return draftTranslation
         val prof = DeviceProfiler.inspect(context)
-        val dynamicCtx = if (prof.totalRamMB >= 5500L) 1536 else 1024
+        val (dynamicCtx, _) = computeDynamicCtx(prof.totalRamMB, activeSpec.sizeBytes)
         val threadsBatch = prof.cpuCores.coerceIn(4, 8)
         if (!LlamaBridge.ensureLoaded(file, nCtx = dynamicCtx, nThreads = settings.llmThreads, nThreadsBatch = threadsBatch, idleUnloadMinutes = settings.idleUnloadMinutes)) {
             return draftTranslation

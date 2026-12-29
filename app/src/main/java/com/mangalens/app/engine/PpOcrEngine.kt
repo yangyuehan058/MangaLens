@@ -25,19 +25,22 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * Multi-language PP-OCRv5 Mobile ONNX Runtime engine.
- * - det.onnx: DBNet text line detector (universal across JP / KR / EN / ZH / FR / ES)
- * - rec.onnx routing:
- *     JA / ZH / FR / ES -> builtin PP-OCRv5 multilingual rec (18385 classes)
- *     KO                -> builtin Korean rec (11947 classes)
- *     EN                -> builtin English rec (438 classes)
+ * Multi-language PP-OCRv5 / PP-OCRv6 Mobile ONNX Runtime engine.
+ * - det: builtin PP-OCRv5 DBNet (universal), dynamically upgrading to PP-OCRv6_manga det for JA/ZH if installed
+ * - rec routing (automatically selects highest-tier installed pack):
+ *     JA / ZH -> ocr-ppv6-manga (JIS 1+2, 19053 chars) > v6-medium > v6-small > builtin ppv5
+ *     FR / ES -> v6-medium > v6-small > ocr-latin-ppv5 > builtin ppv5
+ *     EN      -> v6-medium > v6-small > builtin en
+ *     KO      -> builtin Korean rec (11947 Hangul classes; PP-OCRv6 base omits Hangul)
  */
 class PpOcrEngine(
     private val context: Context,
     private val env: OrtEnvironment = OrtEnvironment.getEnvironment()
 ) {
     private var detSession: OrtSession? = null
+    private var mangaDetSession: OrtSession? = null
     private val recSessions = mutableMapOf<String, Pair<OrtSession, List<String>>>()
+    private val recFilePaths = mutableMapOf<String, String>()
 
     private val mean = floatArrayOf(0.485f, 0.456f, 0.406f)
     private val std = floatArrayOf(0.229f, 0.224f, 0.225f)
@@ -54,27 +57,79 @@ class PpOcrEngine(
     }
 
     @Synchronized
+    private fun getDetSession(useMangaDet: Boolean): OrtSession? {
+        ensureDetLoaded()
+        if (useMangaDet) {
+            val mangaDetFile = File(context.filesDir, "models/ocr-ppv6-manga/det/manga_det.onnx")
+            if (mangaDetFile.exists() && mangaDetFile.length() > 1024L) {
+                if (mangaDetSession == null) {
+                    runCatching {
+                        mangaDetSession = env.createSession(mangaDetFile.absolutePath, defaultOpts())
+                        Log.i(TAG, "PP-OCRv6_manga det loaded")
+                    }.onFailure { e ->
+                        Log.w(TAG, "Failed to load PP-OCRv6_manga det, falling back to PP-OCRv5: ${e.message}")
+                    }
+                }
+                mangaDetSession?.let { return it }
+            } else if (mangaDetSession != null) {
+                mangaDetSession?.close()
+                mangaDetSession = null
+            }
+        }
+        return detSession
+    }
+
+    @Synchronized
     private fun getRecForLang(lang: Lang): Pair<OrtSession, List<String>> {
         val customDir = File(context.filesDir, "models")
+        val mangaRecOnnx = File(customDir, "ocr-ppv6-manga/rec/manga_rec.onnx")
+        val mangaDictTxt = File(customDir, "ocr-ppv6-manga/ppocrv6_dict.txt")
+        val v6MedOnnx = File(customDir, "ocr-ppv6-medium-rec/inference.onnx")
+        val v6MedYml = File(customDir, "ocr-ppv6-medium-rec/inference.yml")
+        val v6SmallOnnx = File(customDir, "ocr-ppv6-small-rec/inference.onnx")
+        val v6SmallYml = File(customDir, "ocr-ppv6-small-rec/inference.yml")
         val latinOfficialOnnx = File(customDir, "ocr-latin-ppv5/inference.onnx")
         val latinOfficialYml = File(customDir, "ocr-latin-ppv5/inference.yml")
         val latinLegacyOnnx = File(customDir, "ocr-latin-ppv5/rec.onnx")
         val latinLegacyDict = File(customDir, "ocr-latin-ppv5/dict.txt")
-        val useLatinOfficial = (lang == Lang.FR || lang == Lang.ES) &&
-            latinOfficialOnnx.exists() && latinOfficialYml.exists()
-        val useLatinLegacy = !useLatinOfficial && (lang == Lang.FR || lang == Lang.ES) &&
-            latinLegacyOnnx.exists() && latinLegacyDict.exists()
 
-        val packKey = when {
-            useLatinOfficial -> "latin_official"
-            useLatinLegacy -> "latin_legacy"
-            lang == Lang.KO -> "ko"
-            lang == Lang.EN -> "en"
-            else -> "ppv5"
+        val hasManga = mangaRecOnnx.exists() && mangaDictTxt.exists()
+        val hasV6Med = v6MedOnnx.exists() && v6MedYml.exists()
+        val hasV6Small = v6SmallOnnx.exists() && v6SmallYml.exists()
+        val hasLatinOfficial = latinOfficialOnnx.exists() && latinOfficialYml.exists()
+        val hasLatinLegacy = latinLegacyOnnx.exists() && latinLegacyDict.exists()
+
+        val packKey = when (lang) {
+            Lang.KO -> "ko" // PP-OCRv6 base 50-lang does not cover Korean Hangul
+            Lang.JA, Lang.ZH_HANS, Lang.ZH_HANT -> when {
+                hasManga -> "ppv6_manga"
+                hasV6Med -> "ppv6_medium"
+                hasV6Small -> "ppv6_small"
+                else -> "ppv5"
+            }
+            Lang.FR, Lang.ES -> when {
+                hasV6Med -> "ppv6_medium"
+                hasV6Small -> "ppv6_small"
+                hasLatinOfficial -> "latin_official"
+                hasLatinLegacy -> "latin_legacy"
+                else -> "ppv5"
+            }
+            Lang.EN -> when {
+                hasV6Med -> "ppv6_medium"
+                hasV6Small -> "ppv6_small"
+                else -> "en"
+            }
+            else -> when {
+                hasV6Med -> "ppv6_medium"
+                hasV6Small -> "ppv6_small"
+                else -> "ppv5"
+            }
         }
-        recSessions[packKey]?.let { return it }
 
         val (modelFile, dictFile) = when (packKey) {
+            "ppv6_manga" -> mangaRecOnnx to mangaDictTxt
+            "ppv6_medium" -> v6MedOnnx to v6MedYml
+            "ppv6_small" -> v6SmallOnnx to v6SmallYml
             "latin_official" -> latinOfficialOnnx to latinOfficialYml
             "latin_legacy" -> latinLegacyOnnx to latinLegacyDict
             "ko" -> {
@@ -91,6 +146,15 @@ class PpOcrEngine(
             }
         }
 
+        recSessions[packKey]?.let { cached ->
+            if (recFilePaths[packKey] == modelFile.absolutePath && modelFile.exists()) {
+                return cached
+            }
+            cached.first.close()
+            recSessions.remove(packKey)
+            recFilePaths.remove(packKey)
+        }
+
         val dict = if (dictFile.name.endsWith(".yml", ignoreCase = true)) {
             parsePaddleYmlDict(dictFile)
         } else {
@@ -99,22 +163,28 @@ class PpOcrEngine(
         val sess = env.createSession(modelFile.absolutePath, defaultOpts())
         val pair = sess to dict
         recSessions[packKey] = pair
-        Log.i(TAG, "PP-OCRv5 rec [$packKey] loaded (dict=${dict.size})")
+        recFilePaths[packKey] = modelFile.absolutePath
+        Log.i(TAG, "OCR rec [$packKey] loaded (dict=${dict.size}, file=${modelFile.name})")
         return pair
     }
 
     private fun parsePaddleYmlDict(ymlFile: File): List<String> {
         val result = mutableListOf<String>()
         var inDict = false
+        var baseIndent = 0
         for (raw in ymlFile.readLines(Charsets.UTF_8)) {
             val line = raw.trimEnd('\r')
-            if (line.startsWith("character_dict:")) {
-                inDict = true
+            val stripped = line.trimStart(' ')
+            val indent = line.length - stripped.length
+            if (!inDict) {
+                if (stripped.startsWith("character_dict:")) {
+                    inDict = true
+                    baseIndent = indent
+                }
                 continue
             }
-            if (!inDict) continue
-            if (line.startsWith("  - ")) {
-                var value = line.substring(4)
+            if (stripped.startsWith("- ") && indent >= baseIndent) {
+                var value = stripped.substring(2)
                 if (value.length >= 2 && value.startsWith("'") && value.endsWith("'")) {
                     value = value.substring(1, value.length - 1).replace("''", "'")
                 } else if (value.length >= 2 && value.startsWith("\"") && value.endsWith("\"")) {
@@ -123,7 +193,7 @@ class PpOcrEngine(
                         .replace("\\\\", "\\")
                 }
                 result.add(value)
-            } else if (line.isNotBlank() && !line.startsWith(" ")) {
+            } else if (stripped.isNotEmpty() && indent <= baseIndent) {
                 break
             }
         }
@@ -136,27 +206,27 @@ class PpOcrEngine(
         sourceLang: Lang,
         comicMode: ComicMode
     ): OcrItem {
-        ensureDetLoaded()
         val pad = if (bubble.isFreeText) 6 else 8
         val crop = BitmapUtils.cropSafe(pageBitmap, bubble.textBox, paddingPx = pad)
             ?: return OcrItem(bubble, "", 0f, false)
 
         try {
-            // Fast path: very compact single-line horizontal crops skip DBNet line detection
-            val lineBoxes = if (crop.height <= 64 && crop.width > crop.height * 1.4f) {
-                listOf(RectF(0f, 0f, crop.width.toFloat(), crop.height.toFloat()))
-            } else {
-                detectLineBoxes(crop, comicMode == ComicMode.MANGA_JP).ifEmpty {
-                    listOf(RectF(0f, 0f, crop.width.toFloat(), crop.height.toFloat()))
-                }
-            }
-
-            // First pass language pack selection (AUTO starts with PP-OCRv5 multilingual which covers JP/ZH/EN/FR/ES)
+            // First pass language pack selection (AUTO starts with PP-OCRv5/v6 multilingual for JP/ZH/EN/FR/ES)
             val primaryLang = when {
                 sourceLang != Lang.AUTO -> sourceLang
                 comicMode == ComicMode.WEBTOON_KR -> Lang.KO
                 comicMode == ComicMode.COMIC_EN -> Lang.EN
                 else -> Lang.JA
+            }
+            val useMangaDet = primaryLang == Lang.JA || primaryLang == Lang.ZH_HANS || primaryLang == Lang.ZH_HANT
+
+            // Fast path: very compact single-line horizontal crops skip DBNet line detection
+            val lineBoxes = if (crop.height <= 64 && crop.width > crop.height * 1.4f) {
+                listOf(RectF(0f, 0f, crop.width.toFloat(), crop.height.toFloat()))
+            } else {
+                detectLineBoxes(crop, comicMode == ComicMode.MANGA_JP, useMangaDet).ifEmpty {
+                    listOf(RectF(0f, 0f, crop.width.toFloat(), crop.height.toFloat()))
+                }
             }
 
             var bestResult = runRecognitionPass(crop, lineBoxes, primaryLang, comicMode)
@@ -241,8 +311,9 @@ class PpOcrEngine(
     /**
      * Run DBNet line detector on a cropped speech bubble and return merged/unclipped line rects.
      */
-    private fun detectLineBoxes(crop: Bitmap, expectVertical: Boolean): List<RectF> {
-        val sess = detSession ?: return emptyList()
+    private fun detectLineBoxes(crop: Bitmap, expectVertical: Boolean, useMangaDet: Boolean): List<RectF> {
+        val sess = getDetSession(useMangaDet) ?: return emptyList()
+        val inputName = sess.inputNames.firstOrNull() ?: "x"
 
         // Scale crop so longest side sits comfortably in [192, 640] while being multiple of 32
         val maxSide = max(crop.width, crop.height)
@@ -272,7 +343,7 @@ class PpOcrEngine(
 
         val tensor = OnnxTensor.createTensor(env, FloatBuffer.wrap(chw), longArrayOf(1, 3, detH.toLong(), detW.toLong()))
         val probMap = try {
-            sess.run(mapOf("x" to tensor)).use { res ->
+            sess.run(mapOf(inputName to tensor)).use { res ->
                 val out = res.get(0).value as Array<Array<Array<FloatArray>>>
                 out[0][0]
             }
@@ -371,9 +442,10 @@ class PpOcrEngine(
             chw[2 * plane + i] = Color.blue(c) * scale - 1f
         }
 
+        val inputName = sess.inputNames.firstOrNull() ?: "x"
         val tensor = OnnxTensor.createTensor(env, FloatBuffer.wrap(chw), longArrayOf(1, 3, targetH.toLong(), targetW.toLong()))
         return try {
-            sess.run(mapOf("x" to tensor)).use { res ->
+            sess.run(mapOf(inputName to tensor)).use { res ->
                 val logits = (res.get(0).value as Array<Array<FloatArray>>)[0]
                 ctcDecode(logits, dict)
             }
@@ -462,8 +534,11 @@ class PpOcrEngine(
     fun close() {
         detSession?.close()
         detSession = null
+        mangaDetSession?.close()
+        mangaDetSession = null
         recSessions.values.forEach { it.first.close() }
         recSessions.clear()
+        recFilePaths.clear()
     }
 
     companion object {

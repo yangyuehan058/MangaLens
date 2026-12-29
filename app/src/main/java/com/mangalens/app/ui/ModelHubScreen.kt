@@ -240,7 +240,7 @@ fun ModelHubScreen(
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 SectionHeader("OCR 识别包 (ONNX)", icon = Icons.Outlined.DocumentScanner)
                 Text(
-                    "气泡检测与多语 / 日 / 中 / 韩 / 英识别已内置，法西语支持魔搭国内直连下载。",
+                    "内置 PP-OCRv5（韩 / 英 / 中 / 日）即开即用；可选下载最新 PP-OCRv6（50 语 Small/Medium）或日/中漫专精 v6_manga。",
                     style = ty.bodySmall,
                     color = cs.onSurfaceVariant,
                     modifier = Modifier.padding(start = 4.dp)

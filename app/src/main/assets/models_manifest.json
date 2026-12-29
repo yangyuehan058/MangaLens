@@ -1,6 +1,6 @@
 {
-  "schemaVersion": 3,
-  "updatedAt": "2026-12-27",
+  "schemaVersion": 4,
+  "updatedAt": "2026-12-29",
   "models": [
     {
       "id": "nmt-opus-fast-int8",
@@ -200,6 +200,173 @@
       ]
     },
     {
+      "id": "tx-translategemma-4b-q4km",
+      "category": "translation_llm",
+      "displayName": "Google TranslateGemma 4B",
+      "badge": "4B 甜点档",
+      "description": "基于 Gemma 3 专项微调的 55 语翻译模型（纯文本 GGUF），8–12GB 内存机型质量与速度的黄金平衡，遵循 Gemma 条款。",
+      "engine": "llama_cpp",
+      "format": "gguf",
+      "quantization": "Q4_K_M",
+      "fileName": "translategemma-4b-it-Q4_K_M.gguf",
+      "sizeBytes": 2489909312,
+      "minRamMB": 6144,
+      "recommendedRamMB": 8192,
+      "supportedSourceLangs": ["ja", "ko", "en", "zh-Hans", "fr", "es"],
+      "supportedTargetLangs": ["zh-Hans", "zh-Hant", "en", "ja", "ko", "fr", "es"],
+      "capabilities": ["batch_numbering", "glossary", "context_window"],
+      "promptAdapterId": "gemma_translate_v1",
+      "license": "Gemma Terms",
+      "downloadFiles": [
+        {
+          "fileName": "translategemma-4b-it-Q4_K_M.gguf",
+          "sizeBytes": 2489909312,
+          "sha256": "7f7357c14abd9da4eb200b38b05da502cd6e10d7e1d403fbc9f78c19f3209b72",
+          "sources": [
+            {
+              "name": "ModelScope 魔搭 (国内直连)",
+              "region": "cn",
+              "url": "https://modelscope.cn/models/42ailab/TranslateGemma-4B-GGUF/resolve/master/translategemma-4b-it-Q4_K_M.gguf"
+            },
+            {
+              "name": "HF-Mirror (国内镜像)",
+              "region": "cn_mirror",
+              "url": "https://hf-mirror.com/42ailab/TranslateGemma-4B-GGUF/resolve/main/translategemma-4b-it-Q4_K_M.gguf"
+            },
+            {
+              "name": "HuggingFace (官方全球)",
+              "region": "global",
+              "url": "https://huggingface.co/42ailab/TranslateGemma-4B-GGUF/resolve/main/translategemma-4b-it-Q4_K_M.gguf"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tx-qwen3-4b-q4km",
+      "category": "translation_llm",
+      "displayName": "Qwen3 4B",
+      "badge": "风格遵循强",
+      "description": "119 种语言通用指令模型（禁用思考直出），最吃三层提示词与作品口吻细调，适合 8–12GB+ 机型。",
+      "engine": "llama_cpp",
+      "format": "gguf",
+      "quantization": "Q4_K_M",
+      "fileName": "Qwen3-4B-Q4_K_M.gguf",
+      "sizeBytes": 2497280256,
+      "minRamMB": 6144,
+      "recommendedRamMB": 8192,
+      "supportedSourceLangs": ["ja", "ko", "en", "zh-Hans", "fr", "es"],
+      "supportedTargetLangs": ["zh-Hans", "zh-Hant", "en", "ja", "ko", "fr", "es"],
+      "capabilities": ["batch_numbering", "glossary", "context_window"],
+      "promptAdapterId": "qwen3_v1",
+      "license": "Apache-2.0",
+      "downloadFiles": [
+        {
+          "fileName": "Qwen3-4B-Q4_K_M.gguf",
+          "sizeBytes": 2497280256,
+          "sha256": "7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5",
+          "sources": [
+            {
+              "name": "ModelScope 魔搭 (国内直连)",
+              "region": "cn",
+              "url": "https://modelscope.cn/models/Qwen/Qwen3-4B-GGUF/resolve/master/Qwen3-4B-Q4_K_M.gguf"
+            },
+            {
+              "name": "HF-Mirror (国内镜像)",
+              "region": "cn_mirror",
+              "url": "https://hf-mirror.com/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf"
+            },
+            {
+              "name": "HuggingFace (官方全球)",
+              "region": "global",
+              "url": "https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tx-hymt3-7b-q4km",
+      "category": "translation_llm",
+      "displayName": "腾讯混元 Hy-MT3 7B",
+      "badge": "旗舰精翻",
+      "description": "102 语种旗舰翻译模型，语境理解与复杂句贴合度显著超越 1.8B。建议 12–16GB+ 骁龙 8 / 天玑 9 旗舰使用（速度较慢，偏精读）。",
+      "engine": "llama_cpp",
+      "format": "gguf",
+      "quantization": "Q4_K_M",
+      "fileName": "Hy-MT3-7B-Q4_K_M.gguf",
+      "sizeBytes": 5145531232,
+      "minRamMB": 8192,
+      "recommendedRamMB": 12288,
+      "supportedSourceLangs": ["ja", "ko", "en", "zh-Hans", "fr", "es"],
+      "supportedTargetLangs": ["zh-Hans", "zh-Hant", "en", "ja", "ko", "fr", "es"],
+      "capabilities": ["batch_numbering", "glossary", "context_window"],
+      "promptAdapterId": "hymt3_v1",
+      "license": "Apache-2.0",
+      "downloadFiles": [
+        {
+          "fileName": "Hy-MT3-7B-Q4_K_M.gguf",
+          "sizeBytes": 5145531232,
+          "sha256": "e08a5098918c6615e1a84fbe714637237bfdc832e17761bdde4bb65878eb17c9",
+          "sources": [
+            {
+              "name": "ModelScope 魔搭 (国内直连)",
+              "region": "cn",
+              "url": "https://modelscope.cn/models/Tencent-Hunyuan/Hy-MT3-7B-GGUF/resolve/master/Hy-MT3-7B-Q4_K_M.gguf"
+            },
+            {
+              "name": "HF-Mirror (国内镜像)",
+              "region": "cn_mirror",
+              "url": "https://hf-mirror.com/tencent/Hy-MT3-7B-GGUF/resolve/main/Hy-MT3-7B-Q4_K_M.gguf"
+            },
+            {
+              "name": "HuggingFace (官方全球)",
+              "region": "global",
+              "url": "https://huggingface.co/tencent/Hy-MT3-7B-GGUF/resolve/main/Hy-MT3-7B-Q4_K_M.gguf"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tx-sakura-1.5b-v1-q5ks",
+      "category": "translation_llm",
+      "displayName": "Sakura 1.5B v1.0 (日→中专精)",
+      "badge": "日漫专精",
+      "description": "基于 Qwen2.5-1.5B 针对轻小说/漫画日→中微调，ACGN 对白自然。仅支持日译中，协议 CC BY-NC-SA 4.0（禁商用）。",
+      "engine": "llama_cpp",
+      "format": "gguf",
+      "quantization": "Q5_K_S",
+      "fileName": "sakura-1.5b-qwen2.5-v1.0-Q5KS.gguf",
+      "sizeBytes": 1259173504,
+      "minRamMB": 4096,
+      "recommendedRamMB": 6144,
+      "supportedSourceLangs": ["ja"],
+      "supportedTargetLangs": ["zh-Hans", "zh-Hant"],
+      "capabilities": ["batch_numbering", "glossary", "context_window"],
+      "promptAdapterId": "sakura_v1",
+      "license": "CC BY-NC-SA 4.0",
+      "downloadFiles": [
+        {
+          "fileName": "sakura-1.5b-qwen2.5-v1.0-Q5KS.gguf",
+          "sizeBytes": 1259173504,
+          "sha256": "6722487146c594984e4d222cae0b926c9715ffff712afb5f348b603417c01680",
+          "sources": [
+            {
+              "name": "HF-Mirror (国内镜像)",
+              "region": "cn_mirror",
+              "url": "https://hf-mirror.com/shing3232/Sakura-1.5B-Qwen2.5-v1.0-GGUF-IMX/resolve/main/sakura-1.5b-qwen2.5-v1.0-Q5KS.gguf"
+            },
+            {
+              "name": "HuggingFace (官方全球)",
+              "region": "global",
+              "url": "https://huggingface.co/shing3232/Sakura-1.5B-Qwen2.5-v1.0-GGUF-IMX/resolve/main/sakura-1.5b-qwen2.5-v1.0-Q5KS.gguf"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "id": "tx-hymt15-1.8b-q4km",
       "category": "translation_llm",
       "displayName": "腾讯混元 HY-MT1.5 1.8B",
@@ -369,6 +536,208 @@
       "isBuiltin": true
     },
     {
+      "id": "ocr-ppv6-manga",
+      "category": "ocr_pack",
+      "displayName": "日/中漫专精 OCR (PP-OCRv6_manga v0.3)",
+      "badge": "漫画升级",
+      "description": "基于 PP-OCRv6 + Manga109-s 微调（含检测与 19,053 字 JIS 一/二级全字库），显著提升日漫竖排、生僻汉字与条漫识别率；韩语自动继续使用韩文包。",
+      "engine": "onnx_runtime",
+      "format": "onnx",
+      "quantization": "FP32",
+      "fileName": "rec/manga_rec.onnx",
+      "sizeBytes": 23227987,
+      "minRamMB": 2048,
+      "recommendedRamMB": 4096,
+      "supportedSourceLangs": ["ja", "zh-Hans", "zh-Hant"],
+      "supportedTargetLangs": [],
+      "capabilities": ["ocr_manga_ja", "vertical_text"],
+      "promptAdapterId": "ppocr_v6",
+      "license": "Apache-2.0",
+      "downloadFiles": [
+        {
+          "fileName": "det/manga_det.onnx",
+          "sizeBytes": 1816958,
+          "sha256": "97c434ae8deaad83513fb132b605d5085a3af8ffac2cb15e2aa096815c206172",
+          "sources": [
+            {
+              "name": "HF-Mirror (国内镜像)",
+              "region": "cn_mirror",
+              "url": "https://hf-mirror.com/Kellenok/PP-OCRv6_manga/resolve/main/det/manga_det.onnx"
+            },
+            {
+              "name": "HuggingFace (官方全球)",
+              "region": "global",
+              "url": "https://huggingface.co/Kellenok/PP-OCRv6_manga/resolve/main/det/manga_det.onnx"
+            }
+          ]
+        },
+        {
+          "fileName": "rec/manga_rec.onnx",
+          "sizeBytes": 21334702,
+          "sha256": "5288bd221a9a047c6b7d1ff56bb98de8c875fb613df98ebe8754946448bda540",
+          "sources": [
+            {
+              "name": "HF-Mirror (国内镜像)",
+              "region": "cn_mirror",
+              "url": "https://hf-mirror.com/Kellenok/PP-OCRv6_manga/resolve/main/rec/manga_rec.onnx"
+            },
+            {
+              "name": "HuggingFace (官方全球)",
+              "region": "global",
+              "url": "https://huggingface.co/Kellenok/PP-OCRv6_manga/resolve/main/rec/manga_rec.onnx"
+            }
+          ]
+        },
+        {
+          "fileName": "ppocrv6_dict.txt",
+          "sizeBytes": 76327,
+          "sha256": "4f0f8971ecb95e3a4d278985d6eaac154413e81fda0b4c941db17389580e9e9b",
+          "sources": [
+            {
+              "name": "HF-Mirror (国内镜像)",
+              "region": "cn_mirror",
+              "url": "https://hf-mirror.com/Kellenok/PP-OCRv6_manga/resolve/main/ppocrv6_dict.txt"
+            },
+            {
+              "name": "HuggingFace (官方全球)",
+              "region": "global",
+              "url": "https://huggingface.co/Kellenok/PP-OCRv6_manga/resolve/main/ppocrv6_dict.txt"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ocr-ppv6-small-rec",
+      "category": "ocr_pack",
+      "displayName": "PP-OCRv6 Small 多语识别包 (50语)",
+      "badge": "新一代轻量",
+      "description": "PaddleOCR 最新 LCNetV4 架构，单包覆盖中/日/英及 46 种拉丁语系（法/西等），内置 18,708 字词典；韩语继续使用专用包。",
+      "engine": "onnx_runtime",
+      "format": "onnx",
+      "quantization": "FP32",
+      "fileName": "inference.onnx",
+      "sizeBytes": 21309957,
+      "minRamMB": 2048,
+      "recommendedRamMB": 3072,
+      "supportedSourceLangs": ["ja", "zh-Hans", "zh-Hant", "en", "fr", "es"],
+      "supportedTargetLangs": [],
+      "capabilities": ["ocr_multilingual_v6"],
+      "promptAdapterId": "ppocr_v6",
+      "license": "Apache-2.0",
+      "downloadFiles": [
+        {
+          "fileName": "inference.onnx",
+          "sizeBytes": 21159378,
+          "sha256": "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634",
+          "sources": [
+            {
+              "name": "ModelScope 魔搭 (国内直连)",
+              "region": "cn",
+              "url": "https://modelscope.cn/models/PaddlePaddle/PP-OCRv6_small_rec_onnx/resolve/master/inference.onnx"
+            },
+            {
+              "name": "HF-Mirror (国内镜像)",
+              "region": "cn_mirror",
+              "url": "https://hf-mirror.com/PaddlePaddle/PP-OCRv6_small_rec_onnx/resolve/main/inference.onnx"
+            },
+            {
+              "name": "HuggingFace (官方全球)",
+              "region": "global",
+              "url": "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/resolve/main/inference.onnx"
+            }
+          ]
+        },
+        {
+          "fileName": "inference.yml",
+          "sizeBytes": 150579,
+          "sha256": "ab078671bb49f06228eadccd34f1bb501e157f7a047095ffb943ba81512c77d1",
+          "sources": [
+            {
+              "name": "ModelScope 魔搭 (国内直连)",
+              "region": "cn",
+              "url": "https://modelscope.cn/models/PaddlePaddle/PP-OCRv6_small_rec_onnx/resolve/master/inference.yml"
+            },
+            {
+              "name": "HF-Mirror (国内镜像)",
+              "region": "cn_mirror",
+              "url": "https://hf-mirror.com/PaddlePaddle/PP-OCRv6_small_rec_onnx/resolve/main/inference.yml"
+            },
+            {
+              "name": "HuggingFace (官方全球)",
+              "region": "global",
+              "url": "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/resolve/main/inference.yml"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ocr-ppv6-medium-rec",
+      "category": "ocr_pack",
+      "displayName": "PP-OCRv6 Medium 高精识别包 (50语)",
+      "badge": "旗舰高精",
+      "description": "PP-OCRv6 34.5M 高精档位，复杂字体、花体与小字识别更稳，适合骁龙 8 / 天玑 9 等高性能机型（韩语继续使用专用包）。",
+      "engine": "onnx_runtime",
+      "format": "onnx",
+      "quantization": "FP32",
+      "fileName": "inference.onnx",
+      "sizeBytes": 76705559,
+      "minRamMB": 4096,
+      "recommendedRamMB": 6144,
+      "supportedSourceLangs": ["ja", "zh-Hans", "zh-Hant", "en", "fr", "es"],
+      "supportedTargetLangs": [],
+      "capabilities": ["ocr_multilingual_v6_hd"],
+      "promptAdapterId": "ppocr_v6",
+      "license": "Apache-2.0",
+      "downloadFiles": [
+        {
+          "fileName": "inference.onnx",
+          "sizeBytes": 76554979,
+          "sha256": "9c09abf0957f7968c7586464b7397b84ad2387a0497a351af40e9acc71b673ba",
+          "sources": [
+            {
+              "name": "ModelScope 魔搭 (国内直连)",
+              "region": "cn",
+              "url": "https://modelscope.cn/models/PaddlePaddle/PP-OCRv6_medium_rec_onnx/resolve/master/inference.onnx"
+            },
+            {
+              "name": "HF-Mirror (国内镜像)",
+              "region": "cn_mirror",
+              "url": "https://hf-mirror.com/PaddlePaddle/PP-OCRv6_medium_rec_onnx/resolve/main/inference.onnx"
+            },
+            {
+              "name": "HuggingFace (官方全球)",
+              "region": "global",
+              "url": "https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_rec_onnx/resolve/main/inference.onnx"
+            }
+          ]
+        },
+        {
+          "fileName": "inference.yml",
+          "sizeBytes": 150580,
+          "sha256": "991b700facf5b50a7de193468207d5f4255b538dde0d312ae3b7c7a9b6873129",
+          "sources": [
+            {
+              "name": "ModelScope 魔搭 (国内直连)",
+              "region": "cn",
+              "url": "https://modelscope.cn/models/PaddlePaddle/PP-OCRv6_medium_rec_onnx/resolve/master/inference.yml"
+            },
+            {
+              "name": "HF-Mirror (国内镜像)",
+              "region": "cn_mirror",
+              "url": "https://hf-mirror.com/PaddlePaddle/PP-OCRv6_medium_rec_onnx/resolve/main/inference.yml"
+            },
+            {
+              "name": "HuggingFace (官方全球)",
+              "region": "global",
+              "url": "https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_rec_onnx/resolve/main/inference.yml"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "id": "ocr-latin-ppv5",
       "category": "ocr_pack",
       "displayName": "法/西语 OCR 扩展包 (Latin PP-OCRv5)",
@@ -438,7 +807,7 @@
       "category": "ocr_pack",
       "displayName": "日漫专精 OCR (manga-ocr-2025 ONNX)",
       "badge": "即将支持",
-      "description": "视觉编解码器（抗日漫竖排、振假名与手写体）。当前引擎暂未接入 Seq2Seq 解码，下版本开放下载。",
+      "description": "视觉编解码器（抗振假名与手写体）。当前已开放更轻更快的「PP-OCRv6_manga v0.3」，本包保留待接入 Seq2Seq 解码。",
       "engine": "onnx_runtime",
       "format": "onnx_seq2seq",
       "quantization": "FP16/INT8",
