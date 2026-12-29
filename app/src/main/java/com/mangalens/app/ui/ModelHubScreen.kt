@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -31,6 +33,7 @@ import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,6 +43,12 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -107,6 +116,31 @@ fun ModelHubScreen(
 
     val llms = catalog.filter { it.category == "translation_llm" }
     val ocrPacks = catalog.filter { it.category == "ocr_pack" }
+
+    var activeSection by rememberSaveable { mutableIntStateOf(0) } // 0 = 翻译模型, 1 = OCR 识别
+    var llmFilter by rememberSaveable { mutableStateOf(LlmFilter.ALL) }
+    var ocrFilter by rememberSaveable { mutableStateOf(OcrFilter.ALL) }
+
+    val ocrRouting = remember(installedIds) { computeOcrRouting(installedIds) }
+    val filteredLlms = remember(llms, llmFilter) {
+        when (llmFilter) {
+            LlmFilter.ALL -> llms
+            LlmFilter.FAST -> llms.filter { it.engine == "onnx_nmt" }
+            LlmFilter.LIGHT -> llms.filter { it.engine == "llama_cpp" && it.sizeBytes < 2_000_000_000L }
+            LlmFilter.MID -> llms.filter { it.engine == "llama_cpp" && it.sizeBytes in 2_000_000_000L..3_999_999_999L }
+            LlmFilter.FLAGSHIP -> llms.filter { it.engine == "llama_cpp" && it.sizeBytes >= 4_000_000_000L }
+        }
+    }
+    val filteredOcr = remember(ocrPacks, ocrFilter, ocrRouting) {
+        when (ocrFilter) {
+            OcrFilter.ALL -> ocrPacks
+            OcrFilter.ACTIVE -> ocrPacks.filter { ocrRouting.rolesById[it.id]?.isNotEmpty() == true }
+            OcrFilter.CJK -> ocrPacks.filter { it.supportedSourceLangs.any { l -> l == "ja" || l == "zh-Hans" || l == "zh-Hant" } }
+            OcrFilter.KO_EN -> ocrPacks.filter { it.supportedSourceLangs.any { l -> l == "ko" || l == "en" } }
+            OcrFilter.LATIN -> ocrPacks.filter { it.supportedSourceLangs.any { l -> l == "fr" || l == "es" } }
+        }
+    }
+
     val fastSpec = llms.firstOrNull { it.id == dualFastModelId && it.id in installedIds }
         ?: llms.firstOrNull { it.engine == "onnx_nmt" && it.id in installedIds }
     val refSpec = llms.firstOrNull { it.id == dualRefinedModelId && it.id in installedIds }
@@ -182,88 +216,159 @@ fun ModelHubScreen(
         }
 
         item {
-            DualTrackConfigCard(
-                runMode = translationRunMode,
-                fastSpec = fastSpec,
-                refinedSpec = refSpec,
-                totalRamMB = deviceProfile.totalRamMB,
-                onSelectRunMode = onToggleRunMode
+            // Side-by-side directory switcher to keep browsing compact
+            SegmentedPillRow(
+                labels = listOf("翻译模型 (${llms.size})", "OCR 识别 (${ocrPacks.size})"),
+                selectedIndex = activeSection,
+                onSelect = { activeSection = it },
+                height = 42.dp
             )
         }
 
-        item {
-            SectionHeader("翻译模型（极速 ONNX / 精译 GGUF）", icon = Icons.Outlined.Memory)
-        }
+        if (activeSection == 0) {
+            item {
+                DualTrackConfigCard(
+                    runMode = translationRunMode,
+                    fastSpec = fastSpec,
+                    refinedSpec = refSpec,
+                    totalRamMB = deviceProfile.totalRamMB,
+                    onSelectRunMode = onToggleRunMode
+                )
+            }
 
-        item {
-            SectionCard {
-                llms.forEachIndexed { idx, spec ->
-                    val dualTag = when {
-                        translationRunMode != TranslationRunMode.DUAL_PARALLEL -> null
-                        spec.id in installedIds && spec.id == fastSpec?.id -> "粗译轨"
-                        spec.id in installedIds && spec.id == refSpec?.id -> "精译轨"
-                        else -> null
-                    }
-                    ModelRow(
-                        spec = spec,
-                        fit = DeviceProfiler.evaluateFit(deviceProfile, spec),
-                        installed = spec.id in installedIds,
-                        isActive = if (translationRunMode == TranslationRunMode.DUAL_PARALLEL) {
-                            dualTag != null
-                        } else {
-                            spec.id == activeLlmId && spec.id in installedIds
-                        },
-                        activeLabel = dualTag ?: "使用中",
-                        secondarySlotActionLabel = when {
-                            spec.id !in installedIds -> null
-                            translationRunMode == TranslationRunMode.DUAL_PARALLEL && spec.engine == "onnx_nmt" && spec.id != fastSpec?.id -> "设为粗译轨"
-                            translationRunMode == TranslationRunMode.DUAL_PARALLEL && spec.engine == "llama_cpp" && spec.id != refSpec?.id -> "设为精译轨"
-                            else -> null
-                        },
-                        task = tasks[spec.id],
-                        onDownload = { onDownload(spec) },
-                        onPause = { onPause(spec.id) },
-                        onActivate = {
-                            if (translationRunMode == TranslationRunMode.DUAL_PARALLEL) onSetDualSlot(spec)
-                            else onActivate(spec)
-                        },
-                        onUninstall = { onUninstall(spec) }
-                    )
-                    if (idx < llms.lastIndex) {
-                        HorizontalDivider(Modifier.padding(start = 62.dp, end = 16.dp), 0.5.dp, cs.outlineVariant)
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SectionHeader("翻译模型（按算力档位筛选）", icon = Icons.Outlined.Memory)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        LlmFilter.entries.forEach { f ->
+                            FilterChip(
+                                selected = llmFilter == f,
+                                onClick = { llmFilter = f },
+                                label = { Text(f.label, style = ty.labelMedium) }
+                            )
+                        }
                     }
                 }
             }
-        }
 
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                SectionHeader("OCR 识别包 (ONNX)", icon = Icons.Outlined.DocumentScanner)
-                Text(
-                    "内置 PP-OCRv5（韩 / 英 / 中 / 日）即开即用；可选下载最新 PP-OCRv6（50 语 Small/Medium）或日/中漫专精 v6_manga。",
-                    style = ty.bodySmall,
-                    color = cs.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 4.dp)
-                )
+            item {
+                SectionCard {
+                    if (filteredLlms.isEmpty()) {
+                        Text(
+                            "该档位暂无模型，请切换上方分类。",
+                            style = ty.bodySmall,
+                            color = cs.onSurfaceVariant,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    } else {
+                        filteredLlms.forEachIndexed { idx, spec ->
+                            val dualTag = when {
+                                translationRunMode != TranslationRunMode.DUAL_PARALLEL -> null
+                                spec.id in installedIds && spec.id == fastSpec?.id -> "粗译轨"
+                                spec.id in installedIds && spec.id == refSpec?.id -> "精译轨"
+                                else -> null
+                            }
+                            ModelRow(
+                                spec = spec,
+                                fit = DeviceProfiler.evaluateFit(deviceProfile, spec),
+                                installed = spec.id in installedIds,
+                                isActive = if (translationRunMode == TranslationRunMode.DUAL_PARALLEL) {
+                                    dualTag != null
+                                } else {
+                                    spec.id == activeLlmId && spec.id in installedIds
+                                },
+                                activeLabel = dualTag ?: "使用中",
+                                secondarySlotActionLabel = when {
+                                    spec.id !in installedIds -> null
+                                    translationRunMode == TranslationRunMode.DUAL_PARALLEL && spec.engine == "onnx_nmt" && spec.id != fastSpec?.id -> "设为粗译轨"
+                                    translationRunMode == TranslationRunMode.DUAL_PARALLEL && spec.engine == "llama_cpp" && spec.id != refSpec?.id -> "设为精译轨"
+                                    else -> null
+                                },
+                                task = tasks[spec.id],
+                                onDownload = { onDownload(spec) },
+                                onPause = { onPause(spec.id) },
+                                onActivate = {
+                                    if (translationRunMode == TranslationRunMode.DUAL_PARALLEL) onSetDualSlot(spec)
+                                    else onActivate(spec)
+                                },
+                                onUninstall = { onUninstall(spec) }
+                            )
+                            if (idx < filteredLlms.lastIndex) {
+                                HorizontalDivider(Modifier.padding(start = 62.dp, end = 16.dp), 0.5.dp, cs.outlineVariant)
+                            }
+                        }
+                    }
+                }
             }
-        }
+        } else {
+            item {
+                OcrRoutingSummaryCard(routing = ocrRouting)
+            }
 
-        item {
-            SectionCard {
-                ocrPacks.forEachIndexed { idx, spec ->
-                    ModelRow(
-                        spec = spec,
-                        fit = DeviceProfiler.evaluateFit(deviceProfile, spec),
-                        installed = spec.id in installedIds,
-                        isActive = false,
-                        task = tasks[spec.id],
-                        onDownload = { onDownload(spec) },
-                        onPause = { onPause(spec.id) },
-                        onActivate = {},
-                        onUninstall = { onUninstall(spec) }
-                    )
-                    if (idx < ocrPacks.lastIndex) {
-                        HorizontalDivider(Modifier.padding(start = 62.dp, end = 16.dp), 0.5.dp, cs.outlineVariant)
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SectionHeader("OCR 识别包（按语种筛选）", icon = Icons.Outlined.DocumentScanner)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OcrFilter.entries.forEach { f ->
+                            FilterChip(
+                                selected = ocrFilter == f,
+                                onClick = { ocrFilter = f },
+                                label = { Text(f.label, style = ty.labelMedium) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
+                SectionCard {
+                    if (filteredOcr.isEmpty()) {
+                        Text(
+                            "该筛选下暂无 OCR 包。",
+                            style = ty.bodySmall,
+                            color = cs.onSurfaceVariant,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    } else {
+                        filteredOcr.forEachIndexed { idx, spec ->
+                            val isInstalled = spec.id in installedIds
+                            val activeRoles = ocrRouting.rolesById[spec.id].orEmpty()
+                            val isOcrActive = isInstalled && activeRoles.isNotEmpty()
+                            val ocrBadgeLabel = when {
+                                spec.comingSoon -> "即将支持"
+                                isOcrActive -> "生效·${activeRoles.joinToString("/")}"
+                                spec.isBuiltin -> "内置·备用"
+                                isInstalled -> "已装·备用"
+                                else -> null
+                            }
+                            ModelRow(
+                                spec = spec,
+                                fit = DeviceProfiler.evaluateFit(deviceProfile, spec),
+                                installed = isInstalled,
+                                isActive = isOcrActive,
+                                activeLabel = ocrBadgeLabel ?: "使用中",
+                                overrideStatusText = ocrBadgeLabel,
+                                overrideStatusActive = isOcrActive,
+                                task = tasks[spec.id],
+                                onDownload = { onDownload(spec) },
+                                onPause = { onPause(spec.id) },
+                                onActivate = {},
+                                onUninstall = { onUninstall(spec) }
+                            )
+                            if (idx < filteredOcr.lastIndex) {
+                                HorizontalDivider(Modifier.padding(start = 62.dp, end = 16.dp), 0.5.dp, cs.outlineVariant)
+                            }
+                        }
                     }
                 }
             }
@@ -401,6 +506,122 @@ private fun DualTrackConfigCard(
     }
 }
 
+private enum class LlmFilter(val label: String) {
+    ALL("全部"),
+    FAST("极速秒译"),
+    LIGHT("轻量 ≤2B"),
+    MID("进阶 4B"),
+    FLAGSHIP("旗舰 7B")
+}
+
+private enum class OcrFilter(val label: String) {
+    ALL("全部"),
+    ACTIVE("生效中"),
+    CJK("日 / 中"),
+    KO_EN("韩 / 英"),
+    LATIN("法 / 西")
+}
+
+private data class OcrRoutingSummary(
+    val cjkLabel: String,
+    val koLabel: String,
+    val enLabel: String,
+    val latinLabel: String,
+    val rolesById: Map<String, List<String>>
+)
+
+/**
+ * Mirrors PpOcrEngine.getRecForLang() priority rules exactly so UI badges
+ * always show the true winning recognizer per language.
+ */
+private fun computeOcrRouting(installedIds: Set<String>): OcrRoutingSummary {
+    val hasManga = "ocr-ppv6-manga" in installedIds
+    val hasV6Med = "ocr-ppv6-medium-rec" in installedIds
+    val hasV6Small = "ocr-ppv6-small-rec" in installedIds
+    val hasLatin = "ocr-latin-ppv5" in installedIds
+
+    val (cjkId, cjkLabel) = when {
+        hasManga -> "ocr-ppv6-manga" to "v6_manga"
+        hasV6Med -> "ocr-ppv6-medium-rec" to "v6 Medium"
+        hasV6Small -> "ocr-ppv6-small-rec" to "v6 Small"
+        else -> "ocr-ppv5-cjk-builtin" to "内置 v5"
+    }
+    val koId = "ocr-ko-builtin"
+    val koLabel = "内置 v5 韩"
+    val (enId, enLabel) = when {
+        hasV6Med -> "ocr-ppv6-medium-rec" to "v6 Medium"
+        hasV6Small -> "ocr-ppv6-small-rec" to "v6 Small"
+        else -> "ocr-en-builtin" to "内置 v5 英"
+    }
+    val (latinId, latinLabel) = when {
+        hasV6Med -> "ocr-ppv6-medium-rec" to "v6 Medium"
+        hasV6Small -> "ocr-ppv6-small-rec" to "v6 Small"
+        hasLatin -> "ocr-latin-ppv5" to "Latin v5"
+        else -> "ocr-ppv5-cjk-builtin" to "内置 v5"
+    }
+
+    val roles = linkedMapOf<String, MutableList<String>>()
+    roles.getOrPut(cjkId) { mutableListOf() }.add("日/中")
+    roles.getOrPut(koId) { mutableListOf() }.add("韩")
+    roles.getOrPut(enId) { mutableListOf() }.add("英")
+    roles.getOrPut(latinId) { mutableListOf() }.add("法/西")
+
+    return OcrRoutingSummary(
+        cjkLabel = cjkLabel,
+        koLabel = koLabel,
+        enLabel = enLabel,
+        latinLabel = latinLabel,
+        rolesById = roles
+    )
+}
+
+@Composable
+private fun OcrRoutingSummaryCard(routing: OcrRoutingSummary) {
+    val cs = MaterialTheme.colorScheme
+    val ty = MaterialTheme.typography
+    val isDark = cs.background.red < 0.3f
+    val okColor = if (isDark) StatusOkDark else StatusOkLight
+    val okBg = if (isDark) StatusOkBgDark else StatusOkBgLight
+
+    SectionCard(contentPadding = 14.dp) {
+        Text("当前实际生效（下载新包后自动切换）", style = ty.titleSmall)
+        Spacer(Modifier.height(8.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OcrRouteChip("日/中", routing.cjkLabel, okBg, okColor, Modifier.weight(1f))
+            OcrRouteChip("韩语", routing.koLabel, cs.surfaceContainerHigh, cs.onSurface, Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OcrRouteChip("英语", routing.enLabel, okBg, okColor, Modifier.weight(1f))
+            OcrRouteChip("法/西", routing.latinLabel, okBg, okColor, Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "说明：PP-OCRv6 基础 50 语与 v6_manga 均不含韩文谚文，因此韩漫始终使用内置 PP-OCRv5 韩文包；其他语种按更高优先级自动替换。",
+            style = ty.labelSmall,
+            color = cs.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun OcrRouteChip(
+    lang: String,
+    pack: String,
+    bg: androidx.compose.ui.graphics.Color,
+    fg: androidx.compose.ui.graphics.Color,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(lang, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        StatusBadge(text = pack, containerColor = bg, contentColor = fg)
+    }
+}
+
 @Composable
 private fun ModelRow(
     spec: ModelSpec,
@@ -408,6 +629,8 @@ private fun ModelRow(
     installed: Boolean,
     isActive: Boolean,
     activeLabel: String = "使用中",
+    overrideStatusText: String? = null,
+    overrideStatusActive: Boolean = false,
     secondarySlotActionLabel: String? = null,
     task: DownloadTaskState?,
     onDownload: () -> Unit,
@@ -423,13 +646,17 @@ private fun ModelRow(
     val warnColor = if (isDark) StatusWarnDark else StatusWarnLight
     val warnBg = if (isDark) StatusWarnBgDark else StatusWarnBgLight
 
-    val badgeText = when {
+    val badgeText = overrideStatusText ?: when {
         spec.comingSoon -> "即将支持"
         spec.isBuiltin -> "已内置"
         isActive -> activeLabel
         else -> fit.label
     }
     val (badgeBg, badgeFg) = when {
+        overrideStatusText != null -> {
+            if (overrideStatusActive) okBg to okColor
+            else cs.surfaceContainerHigh to cs.onSurfaceVariant
+        }
         spec.comingSoon -> cs.surfaceContainerHigh to cs.onSurfaceVariant
         spec.isBuiltin || isActive -> okBg to okColor
         fit == FitLevel.RECOMMENDED || fit == FitLevel.SMOOTH -> okBg to okColor

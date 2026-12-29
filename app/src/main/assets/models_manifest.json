@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "updatedAt": "2026-12-29",
   "models": [
     {
@@ -494,6 +494,26 @@
           ]
         }
       ]
+    },
+    {
+      "id": "ocr-ppv5-cjk-builtin",
+      "category": "ocr_pack",
+      "displayName": "日/中多语 OCR 识别包 (PP-OCRv5 Builtin)",
+      "badge": "已内置",
+      "description": "随 APK 内置的多语默认识别包（18,385 字），覆盖日/中及基础拉丁字符；下载上方 PP-OCRv6 系列后自动优先使用新包。",
+      "engine": "onnx_runtime",
+      "format": "onnx",
+      "quantization": "FP32",
+      "fileName": "rec.onnx",
+      "sizeBytes": 16608794,
+      "minRamMB": 2048,
+      "recommendedRamMB": 3072,
+      "supportedSourceLangs": ["ja", "zh-Hans", "zh-Hant", "fr", "es"],
+      "supportedTargetLangs": [],
+      "capabilities": ["ocr_ja", "ocr_zh"],
+      "promptAdapterId": "ppocr_v5",
+      "license": "Apache-2.0",
+      "isBuiltin": true
     },
     {
       "id": "ocr-ko-builtin",
