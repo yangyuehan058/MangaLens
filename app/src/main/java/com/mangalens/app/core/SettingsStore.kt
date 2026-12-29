@@ -12,7 +12,7 @@ data class AppSettings(
     val comicMode: ComicMode = ComicMode.WEBTOON_KR,
     val sourceLang: Lang = Lang.AUTO,
     val targetLang: Lang = Lang.ZH_HANS,
-    val translationStyle: TranslationStyle = TranslationStyle.MANHWA_DRAMA,
+    val translationStyle: TranslationStyle = TranslationStyle.NATURAL,
     val registerTags: List<String> = emptyList(),
     val customStyleNote: String = "",
     val enableContextMemory: Boolean = true,
@@ -71,9 +71,9 @@ class SettingsStore(context: Context) {
             ?: ComicMode.WEBTOON_KR
         val src = Lang.fromCode(prefs.getString("source_lang", Lang.AUTO.code) ?: Lang.AUTO.code)
         val tgt = Lang.fromCode(prefs.getString("target_lang", Lang.ZH_HANS.code) ?: Lang.ZH_HANS.code)
-        val style = prefs.getString("translation_style", TranslationStyle.MANHWA_DRAMA.name)
-            ?.let { runCatching { TranslationStyle.valueOf(it) }.getOrNull() }
-            ?: TranslationStyle.MANHWA_DRAMA
+        val style = TranslationStyle.fromLegacyName(
+            prefs.getString("translation_style", TranslationStyle.NATURAL.name)
+        )
         val layout = prefs.getString("layout_style", LayoutStyle.AUTO.name)
             ?.let { runCatching { LayoutStyle.valueOf(it) }.getOrNull() }
             ?: LayoutStyle.AUTO
@@ -86,8 +86,9 @@ class SettingsStore(context: Context) {
         val legacyNote = prefs.getString("custom_style_note", "") ?: ""
 
         val profilesRaw = prefs.getString("series_profiles_json", null)
-        val loadedProfiles = if (!profilesRaw.isNullOrBlank()) {
-            runCatching { json.decodeFromString<List<SeriesProfile>>(profilesRaw) }
+        val migratedProfilesRaw = profilesRaw?.replace("\"MANHWA_DRAMA\"", "\"INTENSE_DRAMA\"")
+        val loadedProfiles = if (!migratedProfilesRaw.isNullOrBlank()) {
+            runCatching { json.decodeFromString<List<SeriesProfile>>(migratedProfilesRaw) }
                 .getOrDefault(emptyList())
         } else emptyList()
 

@@ -91,7 +91,7 @@ class FloatingOverlayManager(
     private var currentComicMode = ComicMode.WEBTOON_KR
     private var currentLayoutStyle = LayoutStyle.AUTO
     private var currentFreeTextStyle = FreeTextStyle.FROSTED_PILL
-    private var currentTranslationStyle = TranslationStyle.MANHWA_DRAMA
+    private var currentTranslationStyle = TranslationStyle.NATURAL
     private var dimIdleBall = true
     private val dimBallRunnable = Runnable {
         if (dimIdleBall && menuView == null && ballView?.orbState != BallState.TRANSLATING) {

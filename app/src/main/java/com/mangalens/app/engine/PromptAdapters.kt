@@ -16,47 +16,90 @@ data class PromptPayload(
 
 object PromptAdapters {
 
-    private const val FIDELITY_RULE_ZH =
-        "忠实保留原文的人称、敬语/平语层级、长短句节奏与情绪强度，不要套用固定模板词或擅自加戏"
-    private const val FIDELITY_RULE_EN =
-        "Preserve the source pronouns, formality level, sentence cadence, and emotional intensity without stock templates or embellishment"
-
-    private fun composeStyleDirective(
-        style: TranslationStyle,
-        registerTags: List<RegisterTag>,
-        customStyleNote: String,
-        isZhTarget: Boolean
-    ): String {
-        val parts = mutableListOf<String>()
-        parts.add(if (isZhTarget) FIDELITY_RULE_ZH else FIDELITY_RULE_EN)
-        parts.add(if (isZhTarget) style.hyStyleDirective else style.hyStyleDirectiveEn)
-        if (registerTags.isNotEmpty()) {
-            val tagText = registerTags.joinToString(if (isZhTarget) "；" else "; ") {
-                if (isZhTarget) it.directiveZh else it.directiveEn
-            }
-            parts.add(tagText)
-        }
-        val extra = customStyleNote.trim()
-        if (extra.isNotEmpty()) {
-            parts.add(if (isZhTarget) "作品补充：$extra" else "Series note: $extra")
-        }
-        return parts.joinToString(if (isZhTarget) "；" else "; ")
+    /**
+     * Layer 1 (Highest priority): Strict semantic faithfulness — never distort meaning for style.
+     */
+    private fun faithfulnessRule(isZhTarget: Boolean): String = if (isZhTarget) {
+        "【1.忠实原意（优先）】准确传达原文含义与事实，严禁增删信息、改写原意、套用固定模板词或擅自加戏。"
+    } else {
+        "[1. Faithfulness (Highest Priority)] Convey the exact source meaning accurately. Do not add, omit, fabricate details, apply stock phrases, or alter intent."
     }
 
     /**
-     * Only inject the built-in 1-line anchor sentence when the user explicitly opts in
-     * AND has not configured custom register tags or a series note — preventing unrelated
-     * comics from being pulled toward a single canned phrase (e.g. "前辈……").
+     * Layer 2 (Secondary): Universal cross-language style & register tags affecting phrasing/rhythm only.
      */
-    private fun optionalAnchorClause(
+    private fun styleRule(
         style: TranslationStyle,
         registerTags: List<RegisterTag>,
         customStyleNote: String,
         useStyleAnchor: Boolean,
         isZhTarget: Boolean
     ): String {
-        if (!useStyleAnchor || registerTags.isNotEmpty() || customStyleNote.isNotBlank()) return ""
-        return if (isZhTarget) "（语气参考例句：「${style.anchorZh}」）" else " (tone example: \"${style.anchorEn}\")"
+        val parts = mutableListOf<String>()
+        parts.add("${style.displayName}：${if (isZhTarget) style.hyStyleDirective else style.hyStyleDirectiveEn}")
+        if (registerTags.isNotEmpty()) {
+            parts.add(
+                registerTags.joinToString(if (isZhTarget) "；" else "; ") {
+                    if (isZhTarget) it.directiveZh else it.directiveEn
+                }
+            )
+        }
+        val extra = customStyleNote.trim()
+        if (extra.isNotEmpty()) {
+            parts.add(if (isZhTarget) "作品补充：$extra" else "Series note: $extra")
+        }
+        val anchor = if (useStyleAnchor && registerTags.isEmpty() && extra.isEmpty()) {
+            if (isZhTarget) "（语气参考例句：「${style.anchorZh}」）" else " (tone example: \"${style.anchorEn}\")"
+        } else ""
+        val joined = parts.joinToString(if (isZhTarget) "；" else "; ")
+        return if (isZhTarget) {
+            "【2.表达风格（仅调措辞节奏，不改原意）】$joined$anchor。"
+        } else {
+            "[2. Style (Wording & Cadence Only, Preserve Meaning)] $joined$anchor."
+        }
+    }
+
+    /**
+     * Layer 3 (Automatic per detected source language): Subtle linguistic nuance without polluting other languages.
+     */
+    private fun sourceNuanceRule(effectiveSourceLang: Lang, isZhTarget: Boolean): String? =
+        if (isZhTarget) {
+            when (effectiveSourceLang) {
+                Lang.KO -> "【3.语种细化·韩语】依据句尾与称呼还原礼貌距离和亲疏关系，保留自然停顿，不统一成同一种腔调。"
+                Lang.JA -> "【3.语种细化·日语】留意自称/他称、称呼后缀与语尾传达的人物关系和语气，避免生硬直译主语。"
+                Lang.EN -> "【3.语种细化·英语】还原头衔称呼、正式/口语缩略及措辞强弱所体现的关系与情绪，理顺目标语语序。"
+                Lang.FR -> "【3.语种细化·法语】区分第二人称尊称（vous/tu）及称呼所体现的礼貌距离，表达自然流畅。"
+                Lang.ES -> "【3.语种细化·西班牙语】区分第二人称礼貌层级（usted/tú）与称呼语气，保持对白自然。"
+                Lang.ZH_HANS, Lang.ZH_HANT -> "【3.语种细化·中文】保留原文称呼、语气词与简练节奏，准确传达亲疏关系。"
+                Lang.AUTO -> null
+            }
+        } else {
+            when (effectiveSourceLang) {
+                Lang.KO -> "[3. Source Nuance - Korean] Reflect politeness distance and intimacy implied by endings and address terms without flattening everyone into one tone."
+                Lang.JA -> "[3. Source Nuance - Japanese] Reflect speaker persona and distance from pronouns, address suffixes, and sentence endings; avoid stiff literal subjects."
+                Lang.EN -> "[3. Source Nuance - English] Mirror relational distance from titles, contractions, and register while adapting word order naturally."
+                Lang.FR -> "[3. Source Nuance - French] Preserve politeness distance implied by vous/tu and address terms with natural phrasing."
+                Lang.ES -> "[3. Source Nuance - Spanish] Preserve politeness distance implied by usted/tú and natural conversational cadence."
+                Lang.ZH_HANS, Lang.ZH_HANT -> "[3. Source Nuance - Chinese] Preserve original forms of address, tone particles, and concise rhythm."
+                Lang.AUTO -> null
+            }
+        }
+
+    private fun composeLayeredInstructions(
+        effectiveSourceLang: Lang,
+        style: TranslationStyle,
+        registerTags: List<RegisterTag>,
+        customStyleNote: String,
+        useStyleAnchor: Boolean,
+        isZhTarget: Boolean
+    ): String = buildString {
+        append(faithfulnessRule(isZhTarget))
+        append('\n')
+        append(styleRule(style, registerTags, customStyleNote, useStyleAnchor, isZhTarget))
+        sourceNuanceRule(effectiveSourceLang, isZhTarget)?.let {
+            append('\n')
+            append(it)
+        }
     }
 
     fun buildBatchPrompt(
@@ -69,7 +112,8 @@ object PromptAdapters {
         glossary: List<GlossaryEntry>,
         previousContext: List<ContextPair>,
         registerTags: List<RegisterTag> = emptyList(),
-        useStyleAnchor: Boolean = false
+        useStyleAnchor: Boolean = false,
+        effectiveSourceLang: Lang = sourceLang
     ): PromptPayload {
         val isSingle = items.size == 1
         // For single-bubble pages, omit [id] prefix so Hy-MT3 uses its exact native highest-accuracy format
@@ -79,15 +123,15 @@ object PromptAdapters {
         return when (adapterId) {
             "qwen3_v1" -> buildQwen3Prompt(
                 bodyText, isSingle, sourceLang, targetLang, style, customStyleNote,
-                glossary, previousContext, isZhTarget, registerTags, useStyleAnchor
+                glossary, previousContext, isZhTarget, registerTags, useStyleAnchor, effectiveSourceLang
             )
             "sakura_v1" -> buildSakuraPrompt(
                 bodyText, isSingle, style, customStyleNote,
-                glossary, previousContext, registerTags, useStyleAnchor
+                glossary, previousContext, registerTags, useStyleAnchor, effectiveSourceLang
             )
             else -> buildHyMt3Prompt(
                 adapterId, bodyText, isSingle, sourceLang, targetLang, style, customStyleNote,
-                glossary, previousContext, isZhTarget, registerTags, useStyleAnchor
+                glossary, previousContext, isZhTarget, registerTags, useStyleAnchor, effectiveSourceLang
             )
         }
     }
@@ -102,11 +146,11 @@ object PromptAdapters {
         glossary: List<GlossaryEntry>,
         previousContext: List<ContextPair> = emptyList(),
         registerTags: List<RegisterTag> = emptyList(),
-        useStyleAnchor: Boolean = false
+        useStyleAnchor: Boolean = false,
+        effectiveSourceLang: Lang = sourceLang
     ): PromptPayload {
         val isZhTarget = targetLang == Lang.ZH_HANS || targetLang == Lang.ZH_HANT
-        val styleDesc = composeStyleDirective(style, registerTags, customStyleNote, isZhTarget)
-        val anchorClause = optionalAnchorClause(style, registerTags, customStyleNote, useStyleAnchor, isZhTarget)
+        val layers = composeLayeredInstructions(effectiveSourceLang, style, registerTags, customStyleNote, useStyleAnchor, isZhTarget)
         val user = if (isZhTarget) {
             buildString {
                 if (glossary.isNotEmpty()) {
@@ -117,7 +161,8 @@ object PromptAdapters {
                     previousContext.takeLast(6).forEach { appendLine("${it.source} -> ${it.target}") }
                     appendLine("参考上面的信息，把下面的文本翻译成${targetLang.chineseName}，注意不需要翻译上文，也不要额外解释。")
                 }
-                append("语气符合【${style.displayName}：$styleDesc】$anchorClause，请将以下文本翻译为${targetLang.chineseName}，只输出译文：\n")
+                appendLine(layers)
+                append("请将以下文本翻译为${targetLang.chineseName}，只输出译文：\n")
                 append(text)
             }
         } else {
@@ -130,7 +175,8 @@ object PromptAdapters {
                     previousContext.takeLast(6).forEach { appendLine("${it.source} -> ${it.target}") }
                     appendLine("Refer to the information above to translate the text below into ${targetLang.englishName}. Do not translate the context.")
                 }
-                append("Translate into ${targetLang.englishName} matching style [${style.displayName}: $styleDesc]$anchorClause. Output only the translation:\n")
+                appendLine(layers)
+                append("Translate into ${targetLang.englishName}. Output only the translation:\n")
                 append(text)
             }
         }
@@ -138,9 +184,8 @@ object PromptAdapters {
     }
 
     /**
-     * Lightweight second-pass colloquial polishing prompt to strip translationese
-     * (excessive "的/地/我的/你的", stiff passive phrasing, awkward clause order)
-     * while preserving exact original meaning, honorifics, and [id] structure.
+     * Lightweight second-pass colloquial polishing prompt keeping the exact same priority order:
+     * faithfulness -> universal style -> detected source-language nuance.
      */
     fun buildPolishBatchPrompt(
         adapterId: String,
@@ -148,22 +193,25 @@ object PromptAdapters {
         targetLang: Lang,
         style: TranslationStyle,
         customStyleNote: String,
-        registerTags: List<RegisterTag> = emptyList()
+        registerTags: List<RegisterTag> = emptyList(),
+        effectiveSourceLang: Lang = Lang.AUTO
     ): PromptPayload {
         val isZhTarget = targetLang == Lang.ZH_HANS || targetLang == Lang.ZH_HANT
-        val styleDesc = composeStyleDirective(style, registerTags, customStyleNote, isZhTarget)
+        val layers = composeLayeredInstructions(effectiveSourceLang, style, registerTags, customStyleNote, useStyleAnchor = false, isZhTarget = isZhTarget)
         val lines = pairs.joinToString("\n") { (id, st) ->
             "[$id] 原文: ${st.first} || 初译: ${st.second}"
         }
         val user = if (isZhTarget) {
             buildString {
-                appendLine("请作为漫画汉化校对，在不改变原意、不弱化情绪的前提下，将下面每条「初译」润色成更地道流畅的${targetLang.chineseName}对白（去掉多余的“的/地/我的/你的”、理顺语序、保留称谓敬语与停顿，符合【$styleDesc】）。")
+                appendLine(layers)
+                appendLine("请作为漫画汉化校对，将下面每条「初译」去翻译腔并理顺成自然的${targetLang.chineseName}对白（不改变原意、不增删事实、不弱化或放大情绪）。")
                 appendLine("严格按每行 [编号] 润色后译文 输出，不要输出“原文/初译”字样或解释：")
                 append(lines)
             }
         } else {
             buildString {
-                appendLine("Act as a comic lettering editor. Polish each draft translation into smoother, more natural ${targetLang.englishName} dialogue matching [$styleDesc] without altering meaning or softening tone.")
+                appendLine(layers)
+                appendLine("Act as a comic lettering editor. Smooth each draft into natural ${targetLang.englishName} dialogue without altering meaning or emotional strength.")
                 appendLine("Output strictly one line per entry as `[id] polished text`:")
                 append(lines)
             }
@@ -178,22 +226,22 @@ object PromptAdapters {
         targetLang: Lang,
         style: TranslationStyle,
         customStyleNote: String,
-        registerTags: List<RegisterTag> = emptyList()
+        registerTags: List<RegisterTag> = emptyList(),
+        effectiveSourceLang: Lang = Lang.AUTO
     ): PromptPayload {
         val isZhTarget = targetLang == Lang.ZH_HANS || targetLang == Lang.ZH_HANT
-        val styleDesc = composeStyleDirective(style, registerTags, customStyleNote, isZhTarget)
+        val layers = composeLayeredInstructions(effectiveSourceLang, style, registerTags, customStyleNote, useStyleAnchor = false, isZhTarget = isZhTarget)
         val user = if (isZhTarget) {
-            "请作为漫画汉化校对，在不改变原意、不弱化情绪的前提下润色下面这句初译，去掉生硬翻译腔（多余的“的/地/我的/你的”等），使其符合【$styleDesc】。只输出润色后的台词：\n原文：$sourceText\n初译：$draftTranslation"
+            "$layers\n请将下面这句初译润色成自然的${targetLang.chineseName}对白（只去掉生硬翻译腔，不改变原意）。只输出润色后的台词：\n原文：$sourceText\n初译：$draftTranslation"
         } else {
-            "Polish this comic draft translation into more natural ${targetLang.englishName} dialogue matching [$styleDesc], keeping exact meaning. Output only the polished line:\nSource: $sourceText\nDraft: $draftTranslation"
+            "$layers\nPolish this comic draft into natural ${targetLang.englishName} dialogue without altering meaning. Output only the polished line:\nSource: $sourceText\nDraft: $draftTranslation"
         }
         return wrapByAdapter(adapterId, user)
     }
 
     /**
-     * Uses Tencent Hy-MT3's official terminology & context phrasing
-     * (`参考下面的翻译：` + `{ctx}\n参考上面的信息，把下面的文本翻译成...，注意不需要翻译上文，也不要额外解释`)
-     * paired with explicit source-fidelity instructions + user-chosen register tags.
+     * Uses Tencent Hy-MT3's official terminology & context phrasing paired with the 3-layer hierarchy:
+     * 1. Faithfulness (highest) -> 2. Universal style -> 3. Auto-detected source-language nuance.
      */
     private fun buildHyMt3Prompt(
         adapterId: String,
@@ -207,12 +255,12 @@ object PromptAdapters {
         previousContext: List<ContextPair>,
         isZhTarget: Boolean,
         registerTags: List<RegisterTag>,
-        useStyleAnchor: Boolean
+        useStyleAnchor: Boolean,
+        effectiveSourceLang: Lang
     ): PromptPayload {
         val srcZh = if (sourceLang == Lang.AUTO) "" else "${sourceLang.chineseName}"
         val srcEn = if (sourceLang == Lang.AUTO) "" else "${sourceLang.englishName} "
-        val styleDesc = composeStyleDirective(style, registerTags, customStyleNote, isZhTarget)
-        val anchorClause = optionalAnchorClause(style, registerTags, customStyleNote, useStyleAnchor, isZhTarget)
+        val layers = composeLayeredInstructions(effectiveSourceLang, style, registerTags, customStyleNote, useStyleAnchor, isZhTarget)
 
         val user = if (isZhTarget) {
             buildString {
@@ -224,10 +272,11 @@ object PromptAdapters {
                     previousContext.takeLast(6).forEach { appendLine("${it.source} -> ${it.target}") }
                     appendLine("参考上面的信息，把下面的文本翻译成${targetLang.chineseName}，注意不需要翻译上文，也不要额外解释。")
                 }
+                appendLine(layers)
                 if (isSingle) {
-                    appendLine("请将以下${srcZh}漫画台词翻译为${targetLang.chineseName}。语气风格符合【${style.displayName}：$styleDesc】$anchorClause，只输出译文，不要解释：")
+                    appendLine("请将以下${srcZh}漫画台词翻译为${targetLang.chineseName}，只输出译文，不要解释：")
                 } else {
-                    appendLine("请将以下${srcZh}漫画对白逐条翻译为${targetLang.chineseName}。语气风格符合【${style.displayName}：$styleDesc】$anchorClause，严格保留每行开头的[编号]格式，只输出译文，不要解释：")
+                    appendLine("请将以下${srcZh}漫画对白逐条翻译为${targetLang.chineseName}，严格保留每行开头的[编号]格式，只输出译文，不要解释：")
                 }
                 append(bodyText)
             }
@@ -241,10 +290,11 @@ object PromptAdapters {
                     previousContext.takeLast(6).forEach { appendLine("${it.source} -> ${it.target}") }
                     appendLine("Refer to the information above to translate the text below into ${targetLang.englishName}. Do not translate the context.")
                 }
+                appendLine(layers)
                 if (isSingle) {
-                    appendLine("Translate the following ${srcEn}comic line into ${targetLang.englishName}. Style matches [${style.displayName}: $styleDesc]$anchorClause. Output only the translation:")
+                    appendLine("Translate the following ${srcEn}comic line into ${targetLang.englishName}. Output only the translation:")
                 } else {
-                    appendLine("Translate the following ${srcEn}comic lines into ${targetLang.englishName}. Style matches [${style.displayName}: $styleDesc]$anchorClause. Keep each [id] prefix and output only translations:")
+                    appendLine("Translate the following ${srcEn}comic lines into ${targetLang.englishName}. Keep each [id] prefix and output only translations:")
                 }
                 append(bodyText)
             }
@@ -263,12 +313,12 @@ object PromptAdapters {
         previousContext: List<ContextPair>,
         isZhTarget: Boolean,
         registerTags: List<RegisterTag>,
-        useStyleAnchor: Boolean
+        useStyleAnchor: Boolean,
+        effectiveSourceLang: Lang
     ): PromptPayload {
-        val styleDesc = composeStyleDirective(style, registerTags, customStyleNote, isZhTarget)
-        val anchorClause = optionalAnchorClause(style, registerTags, customStyleNote, useStyleAnchor, isZhTarget)
         val srcZh = if (sourceLang == Lang.AUTO) "" else sourceLang.chineseName
         val srcEn = if (sourceLang == Lang.AUTO) "" else "${sourceLang.englishName} "
+        val layers = composeLayeredInstructions(effectiveSourceLang, style, registerTags, customStyleNote, useStyleAnchor, isZhTarget)
         val user = buildString {
             appendLine("/no_think")
             if (glossary.isNotEmpty()) {
@@ -278,12 +328,13 @@ object PromptAdapters {
                 appendLine("Context (do not translate):")
                 previousContext.takeLast(6).forEach { appendLine("${it.source} -> ${it.target}") }
             }
+            appendLine(layers)
             if (isZhTarget) {
                 val idRule = if (isSingle) "只输出译文" else "严格保留[编号]，只输出译文"
-                appendLine("将以下${srcZh}漫画对白翻译为${targetLang.chineseName}。风格：【${style.displayName}：$styleDesc】$anchorClause。$idRule：")
+                appendLine("将以下${srcZh}漫画对白翻译为${targetLang.chineseName}。$idRule：")
             } else {
                 val idRule = if (isSingle) "translation only" else "keep [id] format, translations only"
-                appendLine("Translate these ${srcEn}comic lines into ${targetLang.englishName}. Style: [${style.displayName}: $styleDesc]$anchorClause. $idRule:")
+                appendLine("Translate these ${srcEn}comic lines into ${targetLang.englishName}. $idRule:")
             }
             append(bodyText)
         }
@@ -298,10 +349,11 @@ object PromptAdapters {
         glossary: List<GlossaryEntry>,
         previousContext: List<ContextPair>,
         registerTags: List<RegisterTag>,
-        useStyleAnchor: Boolean
+        useStyleAnchor: Boolean,
+        effectiveSourceLang: Lang
     ): PromptPayload {
-        val styleDesc = composeStyleDirective(style, registerTags, customStyleNote, isZhTarget = true)
-        val anchorClause = optionalAnchorClause(style, registerTags, customStyleNote, useStyleAnchor, isZhTarget = true)
+        val resolvedLang = if (effectiveSourceLang == Lang.AUTO) Lang.JA else effectiveSourceLang
+        val layers = composeLayeredInstructions(resolvedLang, style, registerTags, customStyleNote, useStyleAnchor, isZhTarget = true)
         val user = buildString {
             if (glossary.isNotEmpty()) {
                 appendLine("根据以下术语表进行翻译：")
@@ -311,8 +363,9 @@ object PromptAdapters {
                 appendLine("上文对照：")
                 previousContext.takeLast(6).forEach { appendLine("${it.source} -> ${it.target}") }
             }
+            appendLine(layers)
             val idRule = if (isSingle) "只输出译文" else "严格保留每行的 [编号]"
-            appendLine("将下面的日文漫画对白翻译成自然流畅的中文（${style.displayName}，$styleDesc）$anchorClause，$idRule：")
+            appendLine("将下面的日文漫画对白翻译成自然流畅的中文，$idRule：")
             append(bodyText)
         }
         return wrapByAdapter("sakura_v1", user)

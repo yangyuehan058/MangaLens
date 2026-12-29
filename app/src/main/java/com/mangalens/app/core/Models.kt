@@ -120,63 +120,71 @@ enum class TranslationStyle(
     NATURAL(
         displayName = "日常口语",
         shortName = "日常",
-        description = "简洁自然的现代口语，少机翻味",
-        hyStyleDirective = "自然口语短句，去掉多余的“的/地/我的/你的”，常用“吧/啊/呢”",
-        hyStyleDirectiveEn = "natural, concise casual comic dialogue without stiff literal phrasing",
+        description = "简洁自然的现代口语，少机翻味（全语种默认）",
+        hyStyleDirective = "自然简洁的日常口语，去掉多余的“的/地/我的/你的”，保持原句信息完整",
+        hyStyleDirectiveEn = "natural, concise conversational comic dialogue without stiff literal phrasing",
         anchorZh = "别磨蹭了，再不走真要迟到了！",
         anchorEn = "Quit stalling, we're gonna be late!",
         minDynamicTemp = 0.22f
     ),
-    MANHWA_DRAMA(
-        displayName = "韩漫张力",
-        shortName = "韩漫张力",
-        description = "保留平/敬语称谓与直白强情绪，忠实不弱化",
-        hyStyleDirective = "成熟韩漫汉化组风格：严格保留平/敬语及称谓（欧巴/前辈/哥/姐/您），喘息停顿用“……”，直白保留强情绪与张力，绝不文绉绉弱化",
-        hyStyleDirectiveEn = "mature Korean manhwa localization preserving honorifics, pauses, and raw direct emotional tension without softening",
-        anchorZh = "前辈……别老是这样盯着我看啊。",
-        anchorEn = "Sunbae... stop staring at me like that.",
-        minDynamicTemp = 0.30f
+    INTENSE_DRAMA(
+        displayName = "直白张力",
+        shortName = "直白张力",
+        description = "直白呈现强情绪、停顿与冲突张力，不弱化不粉饰",
+        hyStyleDirective = "保持台词原本的强情绪、停顿（如“……”）与戏剧张力，措辞直白有力，不刻意委婉弱化",
+        hyStyleDirectiveEn = "preserve raw emotional intensity, pauses, and dramatic tension directly without softening or euphemizing",
+        anchorZh = "别……别再这样盯着我看了。",
+        anchorEn = "Stop... don't look at me like that.",
+        minDynamicTemp = 0.28f
     ),
     ROMANCE(
         displayName = "恋爱细腻",
         shortName = "恋爱",
-        description = "语气轻柔亲昵、暧昧停顿感更强",
-        hyStyleDirective = "细腻亲昵的恋爱口吻，句尾柔和（呢/呀/嘛），适当用“……”表现害羞、停顿与心意起伏",
-        hyStyleDirectiveEn = "soft, affectionate romance dialogue with gentle particles and shy pauses",
+        description = "细腻柔和的情感口吻，保留停顿与心意起伏",
+        hyStyleDirective = "细腻柔和的情感口吻，停顿与句尾轻柔自然，保留原有暧昧或情绪起伏",
+        hyStyleDirectiveEn = "soft, affectionate romance dialogue with gentle cadence and natural pauses",
         anchorZh = "笨蛋，那种话……别突然贴这么近说嘛。",
         anchorEn = "Idiot... don't say stuff like that so close.",
-        minDynamicTemp = 0.30f
+        minDynamicTemp = 0.28f
     ),
     ACTION(
         displayName = "热血战斗",
         shortName = "热血",
-        description = "短促炸裂、气势强、删去拖沓虚词",
-        hyStyleDirective = "极短促有力的热血战斗台词，动词干脆、多用感叹号与压迫感语气，删去啰嗦虚词",
+        description = "短促有力、气势强、删去拖沓虚词",
+        hyStyleDirective = "短促有力的战斗/冲突台词，动词干脆利落，保留压迫感与节奏，删去拖沓虚词",
         hyStyleDirectiveEn = "short, punchy high-energy action lines with dramatic impact and zero filler",
         anchorZh = "少废话！现在就给我滚出来！",
         anchorEn = "Enough talk! Get out here now!",
-        minDynamicTemp = 0.26f
+        minDynamicTemp = 0.24f
     ),
     HUMOR(
         displayName = "搞笑吐槽",
         shortName = "吐槽",
-        description = "网感接地气、节奏轻快、反差感强",
-        hyStyleDirective = "鲜活接地气的吐槽风格，节奏跳脱，自然用“不是吧/离谱/行吧/哥们/啥玩意”等日常调侃词（不胡乱加梗）",
-        hyStyleDirectiveEn = "witty, lively comedy banter with crisp casual comedic timing",
-        anchorZh = "不是吧兄弟，你真打算这么硬上啊？",
-        anchorEn = "No way man, you're seriously rushing in like that?",
-        minDynamicTemp = 0.34f
+        description = "节奏轻快鲜活，保留原有反差与笑点",
+        hyStyleDirective = "轻快鲜活的幽默吐槽口吻，节奏利落，保留原文反差与笑点（不胡乱加梗或改写原意）",
+        hyStyleDirectiveEn = "witty, lively comedy banter with crisp timing without inventing new jokes",
+        anchorZh = "不是吧，你真打算这么硬上啊？",
+        anchorEn = "No way, you're seriously rushing in like that?",
+        minDynamicTemp = 0.30f
     ),
     FANTASY(
         displayName = "奇幻古风",
         shortName = "奇幻",
-        description = "庄重典雅、区分尊卑与贵族敬称",
-        hyStyleDirective = "半文半白的奇幻/古风正剧口吻，庄重典雅，使用“阁下/汝/在下/且慢/切莫/陛下”等恰当敬谦称谓",
-        hyStyleDirectiveEn = "refined fantasy drama register preserving noble honorifics and formal cadence",
-        anchorZh = "阁下且慢，此事干系重大，不可轻举妄动。",
-        anchorEn = "Hold, my lord. This matter bears grave consequence.",
+        description = "庄重典雅、沉稳克制、贴合正剧氛围",
+        hyStyleDirective = "庄重典雅的正剧/奇幻口吻，措辞沉稳克制，恰当体现原有尊卑与正式感",
+        hyStyleDirectiveEn = "refined fantasy drama register preserving noble tone and formal cadence",
+        anchorZh = "请先留步，此事干系重大，不可轻举妄动。",
+        anchorEn = "Hold on. This matter bears grave consequence.",
         minDynamicTemp = 0.20f
-    )
+    );
+
+    companion object {
+        fun fromLegacyName(name: String?): TranslationStyle = when (name) {
+            "MANHWA_DRAMA" -> INTENSE_DRAMA
+            null -> NATURAL
+            else -> runCatching { valueOf(name) }.getOrDefault(NATURAL)
+        }
+    }
 }
 
 enum class RegisterTag(
@@ -186,33 +194,33 @@ enum class RegisterTag(
 ) {
     FAITHFUL_ORIGINAL(
         label = "贴合原作语感",
-        directiveZh = "严格贴合原文句长、停顿节奏与原有语气，不套用固定模板词或擅自加戏",
-        directiveEn = "stay strictly faithful to source sentence cadence, pauses, and tone without stock phrasing"
+        directiveZh = "只贴合原文句长、停顿与原有语气，不套用模板词或擅自加戏",
+        directiveEn = "stay faithful to source sentence cadence, pauses, and tone without stock phrasing"
     ),
     KEEP_HONORIFICS(
         label = "保留原称谓",
-        directiveZh = "保留原作称呼与敬称（如前辈/欧巴/哥/姐/君/桑/您）",
-        directiveEn = "preserve original honorifics and forms of address"
+        directiveZh = "保留原作称呼、头衔与关系称谓，不随意抹平或替换",
+        directiveEn = "preserve original titles, honorifics, and relational forms of address"
     ),
     POLITE_FORMAL(
-        label = "偏敬语/客气",
-        directiveZh = "对话优先保留敬语、客气与尊卑距离（如您/请）",
-        directiveEn = "use polite, respectful register and formal distance"
+        label = "正式 / 礼貌",
+        directiveZh = "用词偏向礼貌、客气与正式距离感",
+        directiveEn = "lean toward polite, respectful, and formal distance"
     ),
     CASUAL_PLAIN(
-        label = "熟人平语",
-        directiveZh = "熟人直白口语，不端着、不刻意客套",
-        directiveEn = "use relaxed, direct casual speech among peers"
+        label = "熟人 / 口语",
+        directiveZh = "用词偏向平辈、随性、直白口语",
+        directiveEn = "lean toward relaxed, direct casual speech among peers"
     ),
     RESTRAINED_COOL(
         label = "冷淡克制",
-        directiveZh = "台词简短克制，克制感叹号与多余语气词",
+        directiveZh = "句式简短克制，减少多余感叹号与语气词",
         directiveEn = "keep lines terse, cool, and restrained without extra exclamations or particles"
     ),
     DIRECT_INTENSE(
         label = "直白张力不弱化",
-        directiveZh = "直白保留原文的情绪强度、喘息停顿与冲突张力，不弱化改写",
-        directiveEn = "preserve raw emotional intensity, pauses, and tension directly without softening"
+        directiveZh = "直白保留原有情绪强度与冲突张力，不刻意弱化",
+        directiveEn = "preserve raw emotional intensity and tension directly without softening"
     )
 }
 
@@ -327,7 +335,7 @@ data class SeriesProfile(
     val id: String,
     val name: String,
     val comicMode: ComicMode = ComicMode.WEBTOON_KR,
-    val translationStyle: TranslationStyle = TranslationStyle.MANHWA_DRAMA,
+    val translationStyle: TranslationStyle = TranslationStyle.NATURAL,
     val registerTags: List<String> = emptyList(),
     val roleToneNote: String = "",
     val enableContextMemory: Boolean = true,

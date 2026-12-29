@@ -210,8 +210,14 @@ fun SettingsScreen(
                 HorizontalDivider(thickness = 0.5.dp, color = cs.outlineVariant)
                 Spacer(Modifier.height(14.dp))
 
-                // Step 2: Style & 1-tap register tags (zero typing required)
-                BookStepLabel("② 翻译风格与说话习惯（点选即生效）")
+                // Step 2: Style & 1-tap register tags (universal across languages, zero typing required)
+                BookStepLabel("② 翻译风格与说话习惯（全语种通用）")
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "风格只调整措辞与节奏，不会改写原意；韩 / 日 / 英等语种的人称与礼貌细化会由底层按识别语种自动完成。",
+                    style = ty.bodySmall,
+                    color = cs.onSurfaceVariant
+                )
                 Spacer(Modifier.height(8.dp))
                 val styles = TranslationStyle.entries
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -288,7 +294,7 @@ fun SettingsScreen(
                     value = settings.customStyleNote,
                     onValueChange = { v -> onUpdate { it.copy(customStyleNote = v) } },
                     label = { Text("补充说明（选填）") },
-                    placeholder = { Text("例：女主叫男主欧巴，两人刚认识语气略生疏", style = ty.bodySmall) },
+                    placeholder = { Text("例：主角对上司礼貌克制，私下对好友随性直白", style = ty.bodySmall) },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = false,
                     maxLines = 3
