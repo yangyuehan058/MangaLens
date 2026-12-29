@@ -109,6 +109,7 @@ fun HomeScreen(
     dualFastModel: ModelSpec? = null,
     dualRefinedModel: ModelSpec? = null,
     contextCount: Int = 0,
+    glossaryCount: Int = 0,
     isNmtOnly: Boolean = false,
     isServiceRunning: Boolean,
     hasOverlayPermission: Boolean,
@@ -321,19 +322,22 @@ fun HomeScreen(
                 shape = CircleShape,
                 color = cs.surfaceContainer
             ) {
+                val isSingleDefault = settings.seriesProfiles.size == 1 &&
+                    settings.activeSeriesProfile.id == AppSettings.DEFAULT_SERIES_ID
+                val scopeLabel = if (isSingleDefault) "全局通用" else settings.activeSeriesProfile.name
                 val memText = when {
                     !settings.enableContextMemory -> "记忆已关"
                     isNmtOnly -> "极速不用记忆"
                     else -> "记忆 $contextCount/8"
                 }
-                val tagPart = if (settings.registerTags.isNotEmpty()) " · 标签${settings.registerTags.size}" else ""
+                val termPart = if (glossaryCount > 0) " · 词条$glossaryCount" else ""
                 Row(
                     modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = "当前作品：${settings.activeSeriesProfile.name}$tagPart · $memText",
+                        text = "$scopeLabel$termPart · $memText",
                         style = ty.labelSmall,
                         color = cs.onSurfaceVariant,
                         maxLines = 1,
@@ -342,7 +346,7 @@ fun HomeScreen(
                     )
                     Icon(
                         Icons.Outlined.ChevronRight,
-                        contentDescription = "编辑作品卡片",
+                        contentDescription = "编辑译名与记忆",
                         tint = cs.onSurfaceVariant,
                         modifier = Modifier.size(14.dp)
                     )

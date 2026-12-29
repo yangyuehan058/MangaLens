@@ -482,13 +482,14 @@ class MangaPipeline(
                     listOf(llmUnits)
                 }
 
+                val promptTier = PromptTier.fromModelSize(activeSpec.sizeBytes)
+                val ctxLimit = minOf(ctxLimitForModel, promptTier.maxContextPairs)
                 val registerTags = resolveRegisterTags(settings)
                 var rollingContext = if (settings.enableContextMemory) {
                     getContextMemorySnapshot(settings.activeSeriesId)
                 } else emptyList()
                 val promptLang = if (settings.sourceLang == Lang.AUTO) Lang.AUTO else settings.sourceLang
                 val runTemp = effectiveTempForModel(settings, activeSpec.promptAdapterId)
-                val promptGlossary = settings.glossary.take(MAX_GLOSSARY_ITEMS)
 
                 for ((ci, chunk) in chunks.withIndex()) {
                     val label = if (chunks.size > 1) {
@@ -499,12 +500,18 @@ class MangaPipeline(
                     onProgress?.invoke(label)
 
                     val expectedIds = chunk.map { it.bubble.id }
+                    val chunkJoined = chunk.joinToString(" ") { it.text }
                     val chunkLangHint = if (settings.sourceLang == Lang.AUTO) {
-                        detectDominantLang(chunk.joinToString(" ") { it.text })
+                        detectDominantLang(chunkJoined)
                     } else settings.sourceLang
+                    val matchedGlossary = PromptAdapters.matchGlossary(
+                        settings.glossary,
+                        chunkJoined,
+                        promptTier.maxGlossaryHits
+                    )
                     val chunkCtx = if (settings.enableContextMemory) rollingContext.takeLast(ctxLimit) else emptyList()
                     usedContextCount = maxOf(usedContextCount, chunkCtx.size)
-                    usedGlossaryCount = maxOf(usedGlossaryCount, promptGlossary.size)
+                    usedGlossaryCount = maxOf(usedGlossaryCount, matchedGlossary.size)
                     val payload = PromptAdapters.buildBatchPrompt(
                         adapterId = activeSpec.promptAdapterId,
                         items = chunk,
@@ -512,11 +519,12 @@ class MangaPipeline(
                         targetLang = settings.targetLang,
                         style = settings.translationStyle,
                         customStyleNote = settings.customStyleNote,
-                        glossary = promptGlossary,
+                        glossary = matchedGlossary,
                         previousContext = chunkCtx,
                         registerTags = registerTags,
                         useStyleAnchor = settings.useStyleAnchor,
-                        effectiveSourceLang = chunkLangHint
+                        effectiveSourceLang = chunkLangHint,
+                        promptTier = promptTier
                     )
                     val maxTok = (chunk.sumOf { it.text.length } * 2 + 80).coerceIn(128, 680)
                     val rawOut = LlamaBridge.generate(
@@ -537,6 +545,11 @@ class MangaPipeline(
                         val missLangHint = if (settings.sourceLang == Lang.AUTO) {
                             detectDominantLang(miss.text).takeIf { it != Lang.AUTO } ?: chunkLangHint
                         } else settings.sourceLang
+                        val missGlossary = PromptAdapters.matchGlossary(
+                            settings.glossary,
+                            miss.text,
+                            promptTier.maxGlossaryHits
+                        )
                         val sp = PromptAdapters.buildSingleRetryPrompt(
                             adapterId = activeSpec.promptAdapterId,
                             text = miss.text,
@@ -544,11 +557,12 @@ class MangaPipeline(
                             targetLang = settings.targetLang,
                             style = settings.translationStyle,
                             customStyleNote = settings.customStyleNote,
-                            glossary = promptGlossary,
+                            glossary = missGlossary,
                             previousContext = chunkCtx,
                             registerTags = registerTags,
                             useStyleAnchor = settings.useStyleAnchor,
-                            effectiveSourceLang = missLangHint
+                            effectiveSourceLang = missLangHint,
+                            promptTier = promptTier
                         )
                         val singleRaw = LlamaBridge.generate(
                             systemPrompt = sp.systemPrompt,
@@ -584,7 +598,8 @@ class MangaPipeline(
                                 style = settings.translationStyle,
                                 customStyleNote = settings.customStyleNote,
                                 registerTags = registerTags,
-                                effectiveSourceLang = chunkLangHint
+                                effectiveSourceLang = chunkLangHint,
+                                promptTier = promptTier
                             )
                             val polishRaw = LlamaBridge.generate(
                                 systemPrompt = polishPayload.systemPrompt,
@@ -778,6 +793,8 @@ class MangaPipeline(
             if (st.backend.isNotBlank()) cpuBackend = st.backend
         }
 
+        val promptTier = PromptTier.fromModelSize(refinedSpec.sizeBytes)
+        val effCtxLimit = minOf(ctxLimit, promptTier.maxContextPairs)
         val registerTags = resolveRegisterTags(settings)
         val groupTranslations = LinkedHashMap<Int, String>()
         val totalChars = llmUnits.sumOf { it.text.length }
@@ -788,7 +805,6 @@ class MangaPipeline(
         } else emptyList()
         val promptLang = if (settings.sourceLang == Lang.AUTO) Lang.AUTO else settings.sourceLang
         val runTemp = effectiveTempForModel(settings, refinedSpec.promptAdapterId)
-        val promptGlossary = settings.glossary.take(MAX_GLOSSARY_ITEMS)
 
         for ((ci, chunk) in chunks.withIndex()) {
             if (activeSessionId.get() != prepared.sessionId) return@withContext null
@@ -797,12 +813,18 @@ class MangaPipeline(
                 else "后台精译 (${chunk.size} 句)…"
             )
             val expectedIds = chunk.map { it.bubble.id }
+            val chunkJoined = chunk.joinToString(" ") { it.text }
             val chunkLangHint = if (settings.sourceLang == Lang.AUTO) {
-                detectDominantLang(chunk.joinToString(" ") { it.text })
+                detectDominantLang(chunkJoined)
             } else settings.sourceLang
-            val chunkCtx = if (settings.enableContextMemory) rollingContext.takeLast(ctxLimit) else emptyList()
+            val matchedGlossary = PromptAdapters.matchGlossary(
+                settings.glossary,
+                chunkJoined,
+                promptTier.maxGlossaryHits
+            )
+            val chunkCtx = if (settings.enableContextMemory) rollingContext.takeLast(effCtxLimit) else emptyList()
             usedContextCount = maxOf(usedContextCount, chunkCtx.size)
-            usedGlossaryCount = maxOf(usedGlossaryCount, promptGlossary.size)
+            usedGlossaryCount = maxOf(usedGlossaryCount, matchedGlossary.size)
             val payload = PromptAdapters.buildBatchPrompt(
                 adapterId = refinedSpec.promptAdapterId,
                 items = chunk,
@@ -810,11 +832,12 @@ class MangaPipeline(
                 targetLang = settings.targetLang,
                 style = settings.translationStyle,
                 customStyleNote = settings.customStyleNote,
-                glossary = promptGlossary,
+                glossary = matchedGlossary,
                 previousContext = chunkCtx,
                 registerTags = registerTags,
                 useStyleAnchor = settings.useStyleAnchor,
-                effectiveSourceLang = chunkLangHint
+                effectiveSourceLang = chunkLangHint,
+                promptTier = promptTier
             )
             val maxTok = (chunk.sumOf { it.text.length } * 2 + 80).coerceIn(128, 680)
             val rawOut = LlamaBridge.generate(
@@ -836,6 +859,11 @@ class MangaPipeline(
                 val missLangHint = if (settings.sourceLang == Lang.AUTO) {
                     detectDominantLang(miss.text).takeIf { it != Lang.AUTO } ?: chunkLangHint
                 } else settings.sourceLang
+                val missGlossary = PromptAdapters.matchGlossary(
+                    settings.glossary,
+                    miss.text,
+                    promptTier.maxGlossaryHits
+                )
                 val sp = PromptAdapters.buildSingleRetryPrompt(
                     adapterId = refinedSpec.promptAdapterId,
                     text = miss.text,
@@ -843,11 +871,12 @@ class MangaPipeline(
                     targetLang = settings.targetLang,
                     style = settings.translationStyle,
                     customStyleNote = settings.customStyleNote,
-                    glossary = promptGlossary,
+                    glossary = missGlossary,
                     previousContext = chunkCtx,
                     registerTags = registerTags,
                     useStyleAnchor = settings.useStyleAnchor,
-                    effectiveSourceLang = missLangHint
+                    effectiveSourceLang = missLangHint,
+                    promptTier = promptTier
                 )
                 val singleRaw = LlamaBridge.generate(
                     systemPrompt = sp.systemPrompt,
@@ -878,7 +907,8 @@ class MangaPipeline(
                         style = settings.translationStyle,
                         customStyleNote = settings.customStyleNote,
                         registerTags = registerTags,
-                        effectiveSourceLang = chunkLangHint
+                        effectiveSourceLang = chunkLangHint,
+                        promptTier = promptTier
                     )
                     val polishRaw = LlamaBridge.generate(
                         systemPrompt = polishPayload.systemPrompt,
@@ -1173,9 +1203,11 @@ class MangaPipeline(
         if (!LlamaBridge.ensureLoaded(file, nCtx = dynamicCtx, nThreads = settings.llmThreads, nThreadsBatch = threadsBatch, idleUnloadMinutes = settings.idleUnloadMinutes)) {
             return sourceText
         }
-        val ctx = if (settings.enableContextMemory) getContextMemorySnapshot(settings.activeSeriesId).takeLast(ctxLimit) else emptyList()
+        val promptTier = PromptTier.fromModelSize(activeSpec.sizeBytes)
+        val ctx = if (settings.enableContextMemory) getContextMemorySnapshot(settings.activeSeriesId).takeLast(minOf(ctxLimit, promptTier.maxContextPairs)) else emptyList()
         val registerTags = resolveRegisterTags(settings)
         val effLang = if (settings.sourceLang == Lang.AUTO) detectDominantLang(sourceText) else settings.sourceLang
+        val matchedGlossary = PromptAdapters.matchGlossary(settings.glossary, sourceText, promptTier.maxGlossaryHits)
         val sp = PromptAdapters.buildSingleRetryPrompt(
             adapterId = activeSpec.promptAdapterId,
             text = sourceText,
@@ -1183,11 +1215,12 @@ class MangaPipeline(
             targetLang = settings.targetLang,
             style = settings.translationStyle,
             customStyleNote = settings.customStyleNote,
-            glossary = settings.glossary.take(MAX_GLOSSARY_ITEMS),
+            glossary = matchedGlossary,
             previousContext = ctx,
             registerTags = registerTags,
             useStyleAnchor = settings.useStyleAnchor,
-            effectiveSourceLang = effLang
+            effectiveSourceLang = effLang,
+            promptTier = promptTier
         )
         val raw = LlamaBridge.generate(
             systemPrompt = sp.systemPrompt,
@@ -1218,9 +1251,11 @@ class MangaPipeline(
         if (!LlamaBridge.ensureLoaded(file, nCtx = dynamicCtx, nThreads = settings.llmThreads, nThreadsBatch = threadsBatch, idleUnloadMinutes = settings.idleUnloadMinutes)) {
             return sourceText
         }
-        val ctx = if (settings.enableContextMemory) getContextMemorySnapshot(settings.activeSeriesId).takeLast(ctxLimit) else emptyList()
+        val promptTier = PromptTier.fromModelSize(activeSpec.sizeBytes)
+        val ctx = if (settings.enableContextMemory) getContextMemorySnapshot(settings.activeSeriesId).takeLast(minOf(ctxLimit, promptTier.maxContextPairs)) else emptyList()
         val registerTags = resolveRegisterTags(settings)
         val effLang = if (settings.sourceLang == Lang.AUTO) detectDominantLang(sourceText) else settings.sourceLang
+        val matchedGlossary = PromptAdapters.matchGlossary(settings.glossary, sourceText, promptTier.maxGlossaryHits)
         val sp = PromptAdapters.buildSingleRetryPrompt(
             adapterId = activeSpec.promptAdapterId,
             text = sourceText,
@@ -1228,11 +1263,12 @@ class MangaPipeline(
             targetLang = settings.targetLang,
             style = settings.translationStyle,
             customStyleNote = settings.customStyleNote,
-            glossary = settings.glossary.take(MAX_GLOSSARY_ITEMS),
+            glossary = matchedGlossary,
             previousContext = ctx,
             registerTags = registerTags,
             useStyleAnchor = settings.useStyleAnchor,
-            effectiveSourceLang = effLang
+            effectiveSourceLang = effLang,
+            promptTier = promptTier
         )
         val raw = LlamaBridge.generate(
             systemPrompt = sp.systemPrompt,
@@ -1264,6 +1300,7 @@ class MangaPipeline(
         if (!LlamaBridge.ensureLoaded(file, nCtx = dynamicCtx, nThreads = settings.llmThreads, nThreadsBatch = threadsBatch, idleUnloadMinutes = settings.idleUnloadMinutes)) {
             return draftTranslation
         }
+        val promptTier = PromptTier.fromModelSize(activeSpec.sizeBytes)
         val registerTags = resolveRegisterTags(settings)
         val effLang = if (settings.sourceLang == Lang.AUTO) detectDominantLang(sourceText) else settings.sourceLang
         val sp = PromptAdapters.buildPolishSinglePrompt(
@@ -1274,7 +1311,8 @@ class MangaPipeline(
             style = settings.translationStyle,
             customStyleNote = settings.customStyleNote,
             registerTags = registerTags,
-            effectiveSourceLang = effLang
+            effectiveSourceLang = effLang,
+            promptTier = promptTier
         )
         val raw = LlamaBridge.generate(
             systemPrompt = sp.systemPrompt,

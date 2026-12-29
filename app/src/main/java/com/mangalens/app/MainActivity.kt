@@ -282,6 +282,7 @@ class MainActivity : ComponentActivity() {
                                             dualFastModel = dualFastModel,
                                             dualRefinedModel = dualRefinedModel,
                                             contextCount = contextPairs.size,
+                                            glossaryCount = settings.glossary.size,
                                             isNmtOnly = isNmtOnly,
                                             isServiceRunning = isRunning,
                                             hasOverlayPermission = Settings.canDrawOverlays(this@MainActivity).also { hasOverlay = it },
@@ -388,6 +389,16 @@ class MainActivity : ComponentActivity() {
                                             scrollState = settingsScroll,
                                             contextPairs = contextPairs,
                                             isNmtOnly = isNmtOnly,
+                                            activeModelName = if (settings.translationRunMode == TranslationRunMode.DUAL_PARALLEL) {
+                                                dualRefinedModel?.displayName ?: activeModel?.displayName.orEmpty()
+                                            } else {
+                                                activeModel?.displayName.orEmpty()
+                                            },
+                                            activeModelSizeBytes = if (settings.translationRunMode == TranslationRunMode.DUAL_PARALLEL) {
+                                                dualRefinedModel?.sizeBytes ?: activeModel?.sizeBytes ?: 0L
+                                            } else {
+                                                activeModel?.sizeBytes ?: 0L
+                                            },
                                             onUpdate = { app.settingsStore.update(it) },
                                             onSwitchSeries = { id ->
                                                 app.settingsStore.switchSeriesProfile(id)

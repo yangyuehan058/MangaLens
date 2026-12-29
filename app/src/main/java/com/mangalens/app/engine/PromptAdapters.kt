@@ -14,7 +14,43 @@ data class PromptPayload(
     val stopWords: Array<String> = emptyArray()
 )
 
+/**
+ * Scales the same 3-layer translation goal (faithfulness -> style -> source-language nuance)
+ * to each local model's actual capacity so small <=2B models avoid instruction bleeding
+ * while 4B/7B models exploit richer register & context rules.
+ */
+enum class PromptTier(val label: String, val maxGlossaryHits: Int, val maxContextPairs: Int) {
+    COMPACT("精简版 (≤2B)", 8, 4),
+    STANDARD("标准三层 (4B)", 15, 6),
+    FLAGSHIP("旗舰完整 (7B+)", 20, 8);
+
+    companion object {
+        fun fromModelSize(sizeBytes: Long): PromptTier = when {
+            sizeBytes >= 4_000_000_000L -> FLAGSHIP
+            sizeBytes >= 2_000_000_000L -> STANDARD
+            else -> COMPACT
+        }
+    }
+}
+
 object PromptAdapters {
+
+    /**
+     * Dynamic glossary matching: only inject glossary entries that actually appear
+     * in the current chunk's source text, preventing prompt bloat and small-model distraction.
+     */
+    fun matchGlossary(
+        glossary: List<GlossaryEntry>,
+        sourceText: String,
+        maxItems: Int
+    ): List<GlossaryEntry> {
+        if (glossary.isEmpty() || sourceText.isBlank() || maxItems <= 0) return emptyList()
+        val lower = sourceText.lowercase()
+        return glossary.filter { entry ->
+            val key = entry.source.trim()
+            key.isNotEmpty() && lower.contains(key.lowercase())
+        }.take(maxItems)
+    }
 
     /**
      * Layer 1 (Highest priority): Strict semantic faithfulness — never distort meaning for style.
@@ -85,20 +121,80 @@ object PromptAdapters {
             }
         }
 
+    private fun compactSourceNuance(effectiveSourceLang: Lang, isZhTarget: Boolean): String? =
+        if (isZhTarget) {
+            when (effectiveSourceLang) {
+                Lang.KO -> "韩语留意句尾礼貌亲疏"
+                Lang.JA -> "日语留意称呼与语尾"
+                Lang.EN -> "英语理顺口语语序"
+                Lang.FR -> "法语区分vous/tu"
+                Lang.ES -> "西语区分usted/tú"
+                else -> null
+            }
+        } else {
+            when (effectiveSourceLang) {
+                Lang.KO -> "keep Korean politeness nuance"
+                Lang.JA -> "keep Japanese address/ending nuance"
+                Lang.EN -> "adapt English register naturally"
+                Lang.FR -> "preserve vous/tu distance"
+                Lang.ES -> "preserve usted/tú distance"
+                else -> null
+            }
+        }
+
     private fun composeLayeredInstructions(
         effectiveSourceLang: Lang,
         style: TranslationStyle,
         registerTags: List<RegisterTag>,
         customStyleNote: String,
         useStyleAnchor: Boolean,
-        isZhTarget: Boolean
-    ): String = buildString {
-        append(faithfulnessRule(isZhTarget))
-        append('\n')
-        append(styleRule(style, registerTags, customStyleNote, useStyleAnchor, isZhTarget))
-        sourceNuanceRule(effectiveSourceLang, isZhTarget)?.let {
+        isZhTarget: Boolean,
+        promptTier: PromptTier = PromptTier.STANDARD
+    ): String {
+        if (promptTier == PromptTier.COMPACT) {
+            val extra = customStyleNote.trim().take(60)
+            val topTags = registerTags.take(2)
+            val anchor = if (useStyleAnchor && topTags.isEmpty() && extra.isEmpty()) {
+                if (isZhTarget) "（参考：「${style.anchorZh}」）" else " (e.g. \"${style.anchorEn}\")"
+            } else ""
+            val nuance = compactSourceNuance(effectiveSourceLang, isZhTarget)
+            return if (isZhTarget) {
+                buildList {
+                    add("忠实原意不增删")
+                    add("风格:${style.displayName}$anchor")
+                    if (topTags.isNotEmpty()) add(topTags.joinToString("/") { it.label })
+                    if (extra.isNotEmpty()) add("补充:$extra")
+                    if (nuance != null) add(nuance)
+                }.joinToString("；") + "。"
+            } else {
+                buildList {
+                    add("Faithful meaning only")
+                    add("Style: ${style.displayName}$anchor")
+                    if (topTags.isNotEmpty()) add(topTags.joinToString(", ") { it.directiveEn })
+                    if (extra.isNotEmpty()) add("Note: $extra")
+                    if (nuance != null) add(nuance)
+                }.joinToString("; ") + "."
+            }
+        }
+
+        return buildString {
+            append(faithfulnessRule(isZhTarget))
             append('\n')
-            append(it)
+            append(styleRule(style, registerTags, customStyleNote, useStyleAnchor, isZhTarget))
+            sourceNuanceRule(effectiveSourceLang, isZhTarget)?.let {
+                append('\n')
+                append(it)
+            }
+            if (promptTier == PromptTier.FLAGSHIP) {
+                append('\n')
+                append(
+                    if (isZhTarget) {
+                        "【一致性校验】确保跨句人称、称谓与语气连贯；省略主语可结合上文自然补全，但严禁编造事实。"
+                    } else {
+                        "[Consistency] Keep pronouns, forms of address, and tone consistent across lines; resolve omitted subjects from context without inventing facts."
+                    }
+                )
+            }
         }
     }
 
@@ -113,7 +209,8 @@ object PromptAdapters {
         previousContext: List<ContextPair>,
         registerTags: List<RegisterTag> = emptyList(),
         useStyleAnchor: Boolean = false,
-        effectiveSourceLang: Lang = sourceLang
+        effectiveSourceLang: Lang = sourceLang,
+        promptTier: PromptTier = PromptTier.STANDARD
     ): PromptPayload {
         val isSingle = items.size == 1
         // For single-bubble pages, omit [id] prefix so Hy-MT3 uses its exact native highest-accuracy format
@@ -123,19 +220,19 @@ object PromptAdapters {
         return when (adapterId) {
             "qwen3_v1" -> buildQwen3Prompt(
                 bodyText, isSingle, sourceLang, targetLang, style, customStyleNote,
-                glossary, previousContext, isZhTarget, registerTags, useStyleAnchor, effectiveSourceLang
+                glossary, previousContext, isZhTarget, registerTags, useStyleAnchor, effectiveSourceLang, promptTier
             )
             "sakura_v1" -> buildSakuraPrompt(
                 bodyText, isSingle, style, customStyleNote,
-                glossary, previousContext, registerTags, useStyleAnchor, effectiveSourceLang
+                glossary, previousContext, registerTags, useStyleAnchor, effectiveSourceLang, promptTier
             )
             "gemma_translate_v1" -> buildGemmaTranslatePrompt(
                 bodyText, isSingle, sourceLang, targetLang, style, customStyleNote,
-                glossary, previousContext, isZhTarget, registerTags, useStyleAnchor, effectiveSourceLang
+                glossary, previousContext, isZhTarget, registerTags, useStyleAnchor, effectiveSourceLang, promptTier
             )
             else -> buildHyMt3Prompt(
                 adapterId, bodyText, isSingle, sourceLang, targetLang, style, customStyleNote,
-                glossary, previousContext, isZhTarget, registerTags, useStyleAnchor, effectiveSourceLang
+                glossary, previousContext, isZhTarget, registerTags, useStyleAnchor, effectiveSourceLang, promptTier
             )
         }
     }
@@ -151,18 +248,19 @@ object PromptAdapters {
         previousContext: List<ContextPair> = emptyList(),
         registerTags: List<RegisterTag> = emptyList(),
         useStyleAnchor: Boolean = false,
-        effectiveSourceLang: Lang = sourceLang
+        effectiveSourceLang: Lang = sourceLang,
+        promptTier: PromptTier = PromptTier.STANDARD
     ): PromptPayload {
         val isZhTarget = targetLang == Lang.ZH_HANS || targetLang == Lang.ZH_HANT
-        val layers = composeLayeredInstructions(effectiveSourceLang, style, registerTags, customStyleNote, useStyleAnchor, isZhTarget)
+        val layers = composeLayeredInstructions(effectiveSourceLang, style, registerTags, customStyleNote, useStyleAnchor, isZhTarget, promptTier)
         val user = if (isZhTarget) {
             buildString {
                 if (glossary.isNotEmpty()) {
                     appendLine("参考下面的翻译：")
-                    glossary.take(15).forEach { appendLine("${it.source} 翻译成 ${it.target}") }
+                    glossary.take(promptTier.maxGlossaryHits).forEach { appendLine("${it.source} 翻译成 ${it.target}") }
                 }
                 if (previousContext.isNotEmpty()) {
-                    previousContext.takeLast(6).forEach { appendLine("${it.source} -> ${it.target}") }
+                    previousContext.takeLast(promptTier.maxContextPairs).forEach { appendLine("${it.source} -> ${it.target}") }
                     appendLine("参考上面的信息，把下面的文本翻译成${targetLang.chineseName}，注意不需要翻译上文，也不要额外解释。")
                 }
                 appendLine(layers)
@@ -173,10 +271,10 @@ object PromptAdapters {
             buildString {
                 if (glossary.isNotEmpty()) {
                     appendLine("Refer to the following translation:")
-                    glossary.take(15).forEach { appendLine("Translate ${it.source} into ${it.target}") }
+                    glossary.take(promptTier.maxGlossaryHits).forEach { appendLine("Translate ${it.source} into ${it.target}") }
                 }
                 if (previousContext.isNotEmpty()) {
-                    previousContext.takeLast(6).forEach { appendLine("${it.source} -> ${it.target}") }
+                    previousContext.takeLast(promptTier.maxContextPairs).forEach { appendLine("${it.source} -> ${it.target}") }
                     appendLine("Refer to the information above to translate the text below into ${targetLang.englishName}. Do not translate the context.")
                 }
                 appendLine(layers)
@@ -198,10 +296,11 @@ object PromptAdapters {
         style: TranslationStyle,
         customStyleNote: String,
         registerTags: List<RegisterTag> = emptyList(),
-        effectiveSourceLang: Lang = Lang.AUTO
+        effectiveSourceLang: Lang = Lang.AUTO,
+        promptTier: PromptTier = PromptTier.STANDARD
     ): PromptPayload {
         val isZhTarget = targetLang == Lang.ZH_HANS || targetLang == Lang.ZH_HANT
-        val layers = composeLayeredInstructions(effectiveSourceLang, style, registerTags, customStyleNote, useStyleAnchor = false, isZhTarget = isZhTarget)
+        val layers = composeLayeredInstructions(effectiveSourceLang, style, registerTags, customStyleNote, useStyleAnchor = false, isZhTarget = isZhTarget, promptTier = promptTier)
         val lines = pairs.joinToString("\n") { (id, st) ->
             "[$id] 原文: ${st.first} || 初译: ${st.second}"
         }
@@ -231,10 +330,11 @@ object PromptAdapters {
         style: TranslationStyle,
         customStyleNote: String,
         registerTags: List<RegisterTag> = emptyList(),
-        effectiveSourceLang: Lang = Lang.AUTO
+        effectiveSourceLang: Lang = Lang.AUTO,
+        promptTier: PromptTier = PromptTier.STANDARD
     ): PromptPayload {
         val isZhTarget = targetLang == Lang.ZH_HANS || targetLang == Lang.ZH_HANT
-        val layers = composeLayeredInstructions(effectiveSourceLang, style, registerTags, customStyleNote, useStyleAnchor = false, isZhTarget = isZhTarget)
+        val layers = composeLayeredInstructions(effectiveSourceLang, style, registerTags, customStyleNote, useStyleAnchor = false, isZhTarget = isZhTarget, promptTier = promptTier)
         val user = if (isZhTarget) {
             "$layers\n请将下面这句初译润色成自然的${targetLang.chineseName}对白（只去掉生硬翻译腔，不改变原意）。只输出润色后的台词：\n原文：$sourceText\n初译：$draftTranslation"
         } else {
@@ -244,8 +344,7 @@ object PromptAdapters {
     }
 
     /**
-     * Uses Tencent Hy-MT3's official terminology & context phrasing paired with the 3-layer hierarchy:
-     * 1. Faithfulness (highest) -> 2. Universal style -> 3. Auto-detected source-language nuance.
+     * Uses Tencent Hy-MT3's official terminology & context phrasing paired with the capacity-tiered rules.
      */
     private fun buildHyMt3Prompt(
         adapterId: String,
@@ -260,20 +359,21 @@ object PromptAdapters {
         isZhTarget: Boolean,
         registerTags: List<RegisterTag>,
         useStyleAnchor: Boolean,
-        effectiveSourceLang: Lang
+        effectiveSourceLang: Lang,
+        promptTier: PromptTier
     ): PromptPayload {
         val srcZh = if (sourceLang == Lang.AUTO) "" else "${sourceLang.chineseName}"
         val srcEn = if (sourceLang == Lang.AUTO) "" else "${sourceLang.englishName} "
-        val layers = composeLayeredInstructions(effectiveSourceLang, style, registerTags, customStyleNote, useStyleAnchor, isZhTarget)
+        val layers = composeLayeredInstructions(effectiveSourceLang, style, registerTags, customStyleNote, useStyleAnchor, isZhTarget, promptTier)
 
         val user = if (isZhTarget) {
             buildString {
                 if (glossary.isNotEmpty()) {
                     appendLine("参考下面的翻译：")
-                    glossary.take(15).forEach { appendLine("${it.source} 翻译成 ${it.target}") }
+                    glossary.take(promptTier.maxGlossaryHits).forEach { appendLine("${it.source} 翻译成 ${it.target}") }
                 }
                 if (previousContext.isNotEmpty()) {
-                    previousContext.takeLast(6).forEach { appendLine("${it.source} -> ${it.target}") }
+                    previousContext.takeLast(promptTier.maxContextPairs).forEach { appendLine("${it.source} -> ${it.target}") }
                     appendLine("参考上面的信息，把下面的文本翻译成${targetLang.chineseName}，注意不需要翻译上文，也不要额外解释。")
                 }
                 appendLine(layers)
@@ -288,10 +388,10 @@ object PromptAdapters {
             buildString {
                 if (glossary.isNotEmpty()) {
                     appendLine("Refer to the following translation:")
-                    glossary.take(15).forEach { appendLine("Translate ${it.source} into ${it.target}") }
+                    glossary.take(promptTier.maxGlossaryHits).forEach { appendLine("Translate ${it.source} into ${it.target}") }
                 }
                 if (previousContext.isNotEmpty()) {
-                    previousContext.takeLast(6).forEach { appendLine("${it.source} -> ${it.target}") }
+                    previousContext.takeLast(promptTier.maxContextPairs).forEach { appendLine("${it.source} -> ${it.target}") }
                     appendLine("Refer to the information above to translate the text below into ${targetLang.englishName}. Do not translate the context.")
                 }
                 appendLine(layers)
@@ -318,19 +418,20 @@ object PromptAdapters {
         isZhTarget: Boolean,
         registerTags: List<RegisterTag>,
         useStyleAnchor: Boolean,
-        effectiveSourceLang: Lang
+        effectiveSourceLang: Lang,
+        promptTier: PromptTier
     ): PromptPayload {
         val srcZh = if (sourceLang == Lang.AUTO) "" else sourceLang.chineseName
         val srcEn = if (sourceLang == Lang.AUTO) "" else "${sourceLang.englishName} "
-        val layers = composeLayeredInstructions(effectiveSourceLang, style, registerTags, customStyleNote, useStyleAnchor, isZhTarget)
+        val layers = composeLayeredInstructions(effectiveSourceLang, style, registerTags, customStyleNote, useStyleAnchor, isZhTarget, promptTier)
         val user = buildString {
             appendLine("/no_think")
             if (glossary.isNotEmpty()) {
-                appendLine("Glossary: " + glossary.take(15).joinToString("; ") { "${it.source}=${it.target}" })
+                appendLine("Glossary: " + glossary.take(promptTier.maxGlossaryHits).joinToString("; ") { "${it.source}=${it.target}" })
             }
             if (previousContext.isNotEmpty()) {
                 appendLine("Context (do not translate):")
-                previousContext.takeLast(6).forEach { appendLine("${it.source} -> ${it.target}") }
+                previousContext.takeLast(promptTier.maxContextPairs).forEach { appendLine("${it.source} -> ${it.target}") }
             }
             appendLine(layers)
             if (isZhTarget) {
@@ -357,19 +458,20 @@ object PromptAdapters {
         isZhTarget: Boolean,
         registerTags: List<RegisterTag>,
         useStyleAnchor: Boolean,
-        effectiveSourceLang: Lang
+        effectiveSourceLang: Lang,
+        promptTier: PromptTier
     ): PromptPayload {
         val srcLabel = if (sourceLang == Lang.AUTO) "auto-detected" else "${sourceLang.englishName} (${sourceLang.code})"
         val tgtLabel = "${targetLang.englishName} (${targetLang.code})"
-        val layers = composeLayeredInstructions(effectiveSourceLang, style, registerTags, customStyleNote, useStyleAnchor, isZhTarget)
+        val layers = composeLayeredInstructions(effectiveSourceLang, style, registerTags, customStyleNote, useStyleAnchor, isZhTarget, promptTier)
         val user = buildString {
             appendLine("You are a professional $srcLabel to $tgtLabel comic translator. Produce only the ${targetLang.englishName} translation without commentary.")
             if (glossary.isNotEmpty()) {
-                appendLine("Glossary: " + glossary.take(15).joinToString("; ") { "${it.source} -> ${it.target}" })
+                appendLine("Glossary: " + glossary.take(promptTier.maxGlossaryHits).joinToString("; ") { "${it.source} -> ${it.target}" })
             }
             if (previousContext.isNotEmpty()) {
                 appendLine("Previous lines (reference only, do not translate):")
-                previousContext.takeLast(6).forEach { appendLine("${it.source} -> ${it.target}") }
+                previousContext.takeLast(promptTier.maxContextPairs).forEach { appendLine("${it.source} -> ${it.target}") }
             }
             appendLine(layers)
             if (isSingle) {
@@ -391,18 +493,19 @@ object PromptAdapters {
         previousContext: List<ContextPair>,
         registerTags: List<RegisterTag>,
         useStyleAnchor: Boolean,
-        effectiveSourceLang: Lang
+        effectiveSourceLang: Lang,
+        promptTier: PromptTier
     ): PromptPayload {
         val resolvedLang = if (effectiveSourceLang == Lang.AUTO) Lang.JA else effectiveSourceLang
-        val layers = composeLayeredInstructions(resolvedLang, style, registerTags, customStyleNote, useStyleAnchor, isZhTarget = true)
+        val layers = composeLayeredInstructions(resolvedLang, style, registerTags, customStyleNote, useStyleAnchor, isZhTarget = true, promptTier = promptTier)
         val user = buildString {
             if (glossary.isNotEmpty()) {
                 appendLine("根据以下术语表进行翻译：")
-                glossary.take(15).forEach { appendLine("${it.source}->${it.target}") }
+                glossary.take(promptTier.maxGlossaryHits).forEach { appendLine("${it.source}->${it.target}") }
             }
             if (previousContext.isNotEmpty()) {
                 appendLine("上文对照：")
-                previousContext.takeLast(6).forEach { appendLine("${it.source} -> ${it.target}") }
+                previousContext.takeLast(promptTier.maxContextPairs).forEach { appendLine("${it.source} -> ${it.target}") }
             }
             appendLine(layers)
             val idRule = if (isSingle) "只输出译文" else "严格保留每行的 [编号]"
